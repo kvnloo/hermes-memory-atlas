@@ -198,21 +198,27 @@ async function magic(p, tag) {
     const cd = await p.evaluate(() => getComputedStyle(document.querySelector("[data-testid=card] span")).backgroundColor);
     const chipC = await p.evaluate(() => [...document.querySelectorAll("[data-area] span")].map((s) => getComputedStyle(s).backgroundColor));
     ok(chipC.includes(cd), `${tag}: the card's dot wears the dot's Origin colour (${cd} in ${[...new Set(chipC)].join(" ")})`);
+    const key = await p.evaluate(() => document.querySelectorAll("[data-testid=card] span")[1].textContent), names = await p.evaluate(() => [...document.querySelectorAll("[data-area]")].map((b) => b.childNodes[1].textContent));
+    ok(names.includes(key.split(" · ")[0]), `${tag}: the card's key leads with the sort's word (${key})`);
     // a chip tap closes the card; tap it again to let the filter go
     const c0 = p.locator("[data-area]").first(); await c0.click(); await p.waitForTimeout(300); await c0.click(); await A((A) => A.fitAll(0)); await p.waitForTimeout(400); }
   // Proof is a pin (a name-suffix test says "a skill that proves things", not "proven"); it keeps across sorts
   const pc = p.getByTestId("proof"), pn = +(await pc.textContent()).match(/\d+$/)[0];
   await pc.click(); await p.waitForTimeout(700);
-  ok((await count()) === `${pn} of ${total}` && /^✓ Proof/.test(await pc.textContent()), `${tag}: the Proof skills pin filters to the proving skills (${await count()})`);
+  ok((await count()) === `${pn} of ${total}` && /^Proof/.test(await pc.textContent()), `${tag}: the Proof skills pin filters to the proving skills (${await count()})`);
   await pc.click(); await p.waitForTimeout(300);
   if (tag === "desktop") { const pins = await p.evaluate(() => { const b = (s) => document.querySelector(s)?.getBoundingClientRect(), row = document.querySelector("[data-testid=sort]").parentElement.parentElement.getBoundingClientRect();
       return ["[data-testid=proof]", "[aria-label='Watch it learn']"].map((s) => { const r = b(s); return !!r && r.right <= row.right + 1 && r.left >= row.left; }); });
     ok(pins.every(Boolean), `${tag}: the pins sit outside the chip scroller, fully on screen (${pins})`); }
   if (tag === "desktop") { // hold the pill and slide: the menu opens under the finger, let go on a row to choose it
+    // record the haptics: Sound Atlas's gestures.js, one word per meaning, a weaker word never cuts a stronger one
+    await p.evaluate(() => { window.__vib = []; navigator.vibrate = (x) => (window.__vib.push([performance.now(), x]), true); });
     const b = await p.getByTestId("sort").boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await p.waitForTimeout(600);
     const r = await p.locator(".ma-menu [data-sort=use]").boundingBox(); await p.mouse.move(r.x + 30, r.y + r.height / 2, { steps: 6 }); await p.waitForTimeout(200);
-    const hot = await p.locator(".ma-menu [data-sort=use]").getAttribute("class"), ringOn = await p.locator(".ma-press.on").count(); await p.mouse.up(); await p.waitForTimeout(1600);
+    const hot = await p.locator(".ma-menu [data-sort=use]").getAttribute("class"), ringOn = await p.locator("body > .press[aria-hidden=true].on").count(); await p.mouse.up(); await p.waitForTimeout(1600);
     ok(ringOn, `${tag}: holding the pill locks the press ring`);
+    const vib = await p.evaluate(() => window.__vib), at = vib.findIndex(([, x]) => x === 35), cut = vib.some(([t, x], i) => i > at && x === 12 && t - vib[at][0] < 55);
+    ok(at >= 0 && !cut && vib.some(([, x]) => JSON.stringify(x) === "[16,60,30]"), `${tag}: hold = press buzz, rows tick without cutting it, a new sort = keep pulse (${JSON.stringify(vib.map(([, x]) => x))})`);
     ok(/hot/.test(hot) && /lit/.test(hot) && (await p.getByTestId("sort-name").textContent()) === "Use", `${tag}: hold-and-slide picks a sort on release (${hot})`);
   }
   // Time: the star map's axis as a sort
@@ -236,13 +242,20 @@ async function magic(p, tag) {
     await A((A) => A.flyCam({ ...A.cam, s: 0.9 }, 0)); await p.waitForTimeout(400);
     const xy = await p.evaluate((id) => { const c = document.querySelector("canvas"), s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; }, id);
     await p.mouse.move(xy.x, xy.y); await p.mouse.down(); await p.waitForTimeout(800);
-    const pr = await p.evaluate(() => { const r = document.querySelector(".ma-press"); return r && { on: r.classList.contains("on"), c: r.style.getPropertyValue("--c") }; });
+    const pr = await p.evaluate(() => { const r = document.querySelector("body > .press[aria-hidden=true]"); return r && { on: r.classList.contains("on"), c: r.style.getPropertyValue("--c") }; });
     ok(pr?.on && /^(#|rgb|hsl)/.test(pr.c), `${tag}: a held dot grows the press ring in its sort colour (${JSON.stringify(pr)})`);
     ok(await p.getByTestId("peek").count(), `${tag}: holding shows a reading card (${await p.getByTestId("peek").textContent().catch(() => "")})`);
     await shot(p, "hold"); await p.mouse.up(); await p.waitForTimeout(600);
     ok(await p.getByTestId("card").count(), `${tag}: letting go opens the full card`);
     await shot(p, "hold-open");
     await p.locator("[data-testid=memory-atlas] canvas").click({ position: { x: 5, y: 5 } }).catch(() => {});
+    // holding a wedge's hub does what a tap does (filters to it) with the keep pulse, not a press that leads nowhere
+    await A((A) => A.fitAll(0)); await p.waitForTimeout(400); await p.evaluate(() => { window.__vib = []; });
+    const hx = await p.evaluate(() => { const c = document.querySelector("[data-testid=memory-atlas] canvas"), s = c.__atlas.screenOf("f:craft"), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; });
+    await p.mouse.move(hx.x, hx.y); await p.mouse.down(); await p.waitForTimeout(700); await p.mouse.up(); await p.waitForTimeout(500);
+    const hv = await p.evaluate(() => window.__vib.map(([, x]) => JSON.stringify(x)));
+    ok((await p.locator("[data-area=craft]").getAttribute("aria-pressed")) === "true" && hv.includes("[16,60,30]") && !hv.includes("35"), `${tag}: holding a hub filters to its wedge with the keep pulse (${hv})`);
+    await p.locator("[data-area=craft]").click(); await A((A) => A.fitAll(0)); await p.waitForTimeout(300);
     // live pulse: the next refetch reports a skill used just now
     await p.waitForSelector("[data-testid=pulse]", { timeout: 8000 }).catch(() => {});
     ok(await p.getByTestId("pulse").count(), `${tag}: live pulse names the skill just used (${await p.getByTestId("pulse").textContent().catch(() => "")})`);

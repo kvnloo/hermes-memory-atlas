@@ -1,6 +1,6 @@
 // Memory Atlas: the Hermes desktop star map's data (learned skills + memories) drawn with the Sound Atlas
-// radial renderer. Hub -> purpose wedge -> name family -> origin -> each skill/memory as a dot. One Sort (Purpose, Time
-// on the star map's own axis, Use, Origin, Proof) says where a dot sits, its colour and what the chips filter by; the map
+// radial renderer. Hub -> purpose wedge -> name family -> origin -> each skill/memory as a dot. One Sort (Purposes, Time
+// on the star map's own axis, Use, Origin) says where a dot sits, its colour and what the chips filter by; the map
 // is the filter too (tap a wedge, the rest dims in place),
 // watch-it-learn replay, hold-to-read, "since you last looked" and a live pulse when a skill gets used.
 // It opens like the star map: a popup card over the app (scrim, Esc / backdrop click / X to close), not a page.
@@ -8,6 +8,7 @@ import { jsx, jsxs } from "react/jsx-runtime";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Codicon, Dialog, DialogContent, DialogTitle, EmptyState, GlyphSpinner, PALETTE_AREA, TITLEBAR_AREAS, useQuery } from "@hermes/plugin-sdk";
 import { createAtlas } from "../vendor/sound-atlas/atlas.js";
+import { haptic, pressRing, HOLD, SLOP, FORCE } from "../vendor/sound-atlas/gestures.js";
 import { toAtlas, makeSorts } from "./memory-org.js";
 import { PROOF } from "./taxonomy.js";
 import archivo from "../assets/fonts/ArchivoBlack-Regular.woff2";
@@ -132,6 +133,8 @@ function Atlas({ data, sort, mode, lens, lit, onSelect, onHold, selected, atlasR
   ];
 }
 
+// a dot's word in the current sort ("Often", "Taught") leads its card's key; under Purpose the key already starts with it
+const wordOf = (S, t) => (S && S.id !== "purpose" ? S.groups.find((G) => G.id === S.of(t))?.name : null);
 function Card({ node, data, graph, onPick, th, mode, narrow, cardRef, S, lens }) {
   const n = node.t.node, mem = n.kind === "memory";
   const card = mem ? (graph.memory ?? []).find((m) => m.title === n.label && (m.timestamp ?? null) === (n.timestamp ?? null)) ?? (graph.memory ?? []).find((m) => m.title === n.label) : null;
@@ -147,11 +150,11 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef, S, lens })
   return jsxs("div", { ref: cardRef, "data-testid": "card", style: { position: "absolute", ...place, ...T.sheet, zIndex: 3, overflow: "auto", padding: "16px 18px", font: `13px/1.45 ${F.sans}` }, children: [
     jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
       jsx("span", { style: { flex: "none", width: 9, height: 9, borderRadius: mem ? 2 : 9, transform: mem ? "rotate(45deg)" : "", background: dotOf(node.t) } }),
-      jsx("span", { style: T.key, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null].filter(Boolean).join(" · ") }),
+      jsx("span", { style: T.key, children: [wordOf(S, node.t), G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null].filter(Boolean).join(" · ") }),
       n.pinned ? jsx("span", { title: "pinned", style: T.key, children: "· pinned" }) : null,
       PROOF.test(n.id) ? jsx("span", { title: "a skill that proves things (reviews, gates, receipts, qualification)", style: { ...T.key, border: `1px solid ${th.line2}`, borderRadius: 9, padding: "3px 7px" }, children: "proof skill" }) : null] }),
     jsx("strong", { style: { display: "block", margin: "8px 0 6px", font: `italic 400 24px/1.1 ${F.serif}`, color: th.ink, wordBreak: "break-word" }, children: n.label }),
-    jsx("div", { style: T.meta, children: [node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} uses`].filter(Boolean).join(" · ") }),
+    jsx("div", { style: T.meta, children: [node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} ${n.useCount === 1 ? "use" : "uses"}`].filter(Boolean).join(" · ") }),
     mem ? null : jsx("div", { style: T.meta, children: `learned ${fmtDate(n.createdAt ?? n.timestamp)} · last active ${fmtDate(n.timestamp)}` }),
     n.description ? jsx("div", { style: { margin: "12px 0 0", color: th.ink }, children: n.description }) : null,
     jsx("div", { "data-testid": "card-body", style: { margin: "12px 0", paddingTop: 10, borderTop: `1px solid ${th.line}`, fontSize: 12, color: mem ? th.ink : th.off, maxHeight: 340, overflow: "auto", overflowWrap: "anywhere" }, children: mdLines(body, th) }),
@@ -168,20 +171,10 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef, S, lens })
 // others as their colour key). Tap: the menu opens and stays. Hold and slide: it opens under the finger, each row lights
 // as you cross it, let go to choose. A chosen row's colour bleeds out of its coloured subtext and becomes its glass
 // fill; the menu folds once the fill has landed, then every dot glides to its new wedge.
-const HOLD = 420, SLOP = 8, AWAY = 24, FORCE = 0.22;
-// Touch feel, from Sound Atlas's gestures.js. One haptic word per meaning, so a hand learns them: touch = a row
-// crossed (reversible), press = a hold fired, keep = a choice committed. The ring grows under a held finger
-// (arms at 110 ms, locks when the hold fires) in the colour of what is held. One element per page.
-const PAT = { touch: 12, press: 35, keep: [16, 60, 30] };
-const haptic = (k) => { try { globalThis.navigator?.vibrate?.(PAT[k]); } catch {} };
-let ringEl = null;
-const ring = () => ringEl ?? (ringEl = Object.assign(document.body.appendChild(document.createElement("div")), { className: "ma-press" }));
-const pressRing = {
-  arm(x, y, c) { const r = ring(); r.style.translate = `${x}px ${y}px`; if (c) r.style.setProperty("--c", c); r.classList.remove("on", "out"); void r.offsetWidth; r.classList.add("arm"); },
-  fire(c) { const r = ring(); if (c) r.style.setProperty("--c", c); r.classList.add("on"); },
-  move(x, y) { ring().style.translate = `${x}px ${y}px`; },
-  hide() { if (!ringEl) return; ringEl.classList.remove("arm", "on"); ringEl.classList.add("out"); },
-};
+const AWAY = 24;
+// Touch feel is Sound Atlas's own gestures.js (vendored): one haptic word per meaning (touch = a row crossed, press =
+// a hold fired, keep = a choice committed), a weaker word never cuts a stronger one, iOS gets its system tick, and one
+// ring grows under a held finger in the colour of what is held.
 const hsl = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2, d = M - m;
   const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0, H = !d ? 0 : M === r ? ((g - b) / d) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; return [Math.round(((H * 60) + 360) % 360), s, l]; };
 const lift = (h) => { const [H, S, L] = hsl(h); return `hsl(${H},${Math.round(S * 100)}%,${Math.round(Math.max(0.64, L) * 100)}%)`; }; // text on the dark rail: darkest stops still read
@@ -189,18 +182,18 @@ const stopsOf = (S, night) => S.groups.map((G) => (night ? lift(G.night) : G.col
 const inkOf = (S, night) => { const c = stopsOf(S, night); return `linear-gradient(90deg,${(c.length > 1 ? c : [c[0], c[0]]).join(",")})`; };
 const glowOf = (S) => { const c = stopsOf(S, 1); return c[Math.floor(c.length / 2)]; };
 const CSS = `
-.ma-press{--c:#5fd3dc;position:fixed;left:-36px;top:-36px;width:72px;height:72px;border-radius:50%;z-index:2147483000;pointer-events:none;opacity:0;
+body>.press[aria-hidden=true]{--c:#5fd3dc;position:fixed;left:-36px;top:-36px;width:72px;height:72px;border-radius:50%;z-index:2147483000;pointer-events:none;opacity:0;
   border:2px solid var(--c);box-shadow:0 0 24px color-mix(in srgb,var(--c) 45%,transparent),inset 0 0 18px color-mix(in srgb,var(--c) 30%,transparent);transform:scale(.3)}
-.ma-press.arm{animation:ma-press-arm .42s cubic-bezier(.3,.7,.3,1) forwards}
-.ma-press.on{animation:ma-press-on .28s cubic-bezier(.34,1.56,.64,1) forwards}
-.ma-press.out{animation:ma-press-out .22s ease-out forwards}
+body>.press[aria-hidden=true].arm{animation:ma-press-arm .42s cubic-bezier(.3,.7,.3,1) forwards}
+body>.press[aria-hidden=true].on{animation:ma-press-on .28s cubic-bezier(.34,1.56,.64,1) forwards}
+body>.press[aria-hidden=true].out{animation:ma-press-out .22s ease-out forwards}
 @keyframes ma-press-arm{from{opacity:0;transform:scale(.3)}to{opacity:.75;transform:scale(.85)}}
 @keyframes ma-press-on{from{opacity:.75;transform:scale(.85)}to{opacity:1;transform:scale(1.12)}}
 @keyframes ma-press-out{from{opacity:.6}to{opacity:0;transform:scale(1.5)}}
 .ma-root{--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1)}
 .ma-root .ma-chip{transition:transform .2s var(--spring)}
 .ma-root .ma-chip:active{transform:scale(.97)}
-@media (prefers-reduced-motion:reduce){.ma-root *,.ma-menu,.ma-press{animation:none!important;transition-duration:.01ms!important}}
+@media (prefers-reduced-motion:reduce){.ma-root *,.ma-root *::before,.ma-root *::after,.ma-menu,.ma-menu *::after,body>.press[aria-hidden=true]{animation:none!important;transition-duration:.01ms!important}}
 .ma-root .lensink{background:var(--lens);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 .ma-sort{flex:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px 0 10px;border-radius:9px;border:1px solid var(--rim);background:var(--pill);color:var(--ink);
   box-shadow:0 4px 14px rgba(0,0,0,var(--sh2));-webkit-touch-callout:none;user-select:none;touch-action:pan-x;transition:transform .25s var(--spring);cursor:pointer;font:inherit}
@@ -386,7 +379,10 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
   onHold.current = (phase, n, x, y) => {
     const r = box.current?.getBoundingClientRect();
     // the ring under the finger wears the held dot's colour in the current sort
-    const tone = n?.level === 4 ? (lens?.(n.t) ?? hue(S.groups.find((G) => G.id === S.of(n.t)) ?? S.groups[0])) : th.ink;
+    const tone = n?.level === 4 ? (lens?.(n.t) ?? hue(S.groups.find((G) => G.id === S.of(n.t)) ?? S.groups[0])) : n ? hue(S.org.byId[n.feel]) ?? th.ink : null;
+    // as in Sound Atlas: a held dot reads (press); a held wedge hub filters to itself like a tap (keep); anything else
+    // just lets the ring go, so a hold never buzzes for an action that doesn't come
+    if (phase === "fire" && n?.level !== 4) { pressRing.hide(); if (n?.level === 1) { haptic("keep"); onSelect.current(n); } return; }
     if (phase === "arm") pressRing.arm(x, y, tone); else if (phase === "fire") { haptic("press"); pressRing.fire(tone); } else if (phase === "move") pressRing.move(x, y); else pressRing.hide();
     if ((phase === "fire" || phase === "move") && n?.level === 4 && r) { peeked.current = n; setPeek({ n, x: x - r.left, y: y - r.top, w: r.width }); }
     else if (phase === "end") { const m = n?.level === 4 ? n : peeked.current; peeked.current = null; setPeek(null); if (m) setSel(m); }
@@ -448,13 +444,13 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
           const pins = [
             jsxs("button", { key: "pin-proof", className: "ma-chip", "data-testid": "proof", title: "skills that prove things: reviews, gates, receipts, qualification", "aria-pressed": proof,
               onClick: () => { setSel(null); setProof((v) => !v); if (!proof) atlas.current?.flyToIds(data.tracks.filter((t) => PROOF.test(t.id)).map((t) => t.id), 700); }, style: T.on(proof),
-              children: [narrow ? "✓ Proof" : "✓ Proof skills", jsx("small", { style: proof ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: data.tracks.filter((t) => PROOF.test(t.id)).length })] }),
+              children: [narrow || sel ? "Proof" : "Proof skills", jsx("small", { style: proof ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: data.tracks.filter((t) => PROOF.test(t.id)).length })] }),
             delta ? jsxs("button", { key: "pin-since", className: "ma-chip", "data-testid": "since", title: "Since you last looked", "aria-pressed": since, onClick: () => { setSince((v) => !v); if (!since) atlas.current?.flyToIds(delta.ids, 700); }, style: T.on(since),
-              children: [narrow ? "✦ Since" : "✦ Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} · ${delta.used.length} used` })] }) : null,
-            replay ? null : jsx("button", { key: "pin-watch", className: "ma-chip", "aria-label": "Watch it learn", onClick: () => { setSel(null); setReplay({ t: span[0], playing: true }); }, style: T.ctl, children: narrow ? "▶ Learn" : "▶ Watch it learn" }),
+              children: [narrow || sel ? "✦ Since" : "✦ Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} · ${delta.used.length} used` })] }) : null,
+            replay ? null : jsx("button", { key: "pin-watch", className: "ma-chip", "aria-label": "Watch it learn", onClick: () => { setSel(null); setReplay({ t: span[0], playing: true }); }, style: T.ctl, children: narrow || sel ? "▶ Learn" : "▶ Watch it learn" }),
           ].filter(Boolean);
           const pill = jsx(SortPill, { key: "sort", sorts, S, night, acc: SORT_VARS[mode]["--acc"], onPick: setSort });
-          const scroll = (key, kids) => jsx("div", { key, style: { flex: 1, minWidth: 0, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: "0 -10px 0 0", padding: "0 10px 0 0", ...T.fade }, children: kids });
+          const scroll = (key, kids) => jsx("div", { key, style: { flex: 1, minWidth: 0, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: narrow ? "0 -10px 0 0" : 0, padding: narrow ? "0 10px 0 0" : 0, ...T.fade }, children: kids });
           // pins sit outside the scroller (as in the reference) so 8+ chips never slide them offscreen
           if (!narrow) return [jsxs("div", { key: "row", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, scroll("chips", chips), jsx("span", { key: "s1", style: T.sep }), ...pins] })];
           return [jsxs("div", { key: "r1", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, jsx("span", { key: "sp", style: { flex: 1 } }), ...pins] }),
@@ -463,7 +459,7 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
       ] }),
       peek ? jsxs("div", { key: "h", "data-testid": "peek", style: { position: "absolute", left: Math.max(8, Math.min(peek.x - 140, peek.w - 288)), top: Math.max(8, peek.y - 200), width: 280, padding: "12px 14px",
         ...T.sheet, borderRadius: 14, pointerEvents: "none", zIndex: 5, font: `12px/1.4 ${F.sans}` }, children: [
-        jsx("div", { style: T.key, children: [data.org.byId[peek.n.t.gid]?.name, peek.n.t.a[1], peek.n.t.origin].filter(Boolean).join(" · ") }),
+        jsx("div", { style: T.key, children: [wordOf(S, peek.n.t), data.org.byId[peek.n.t.gid]?.name, peek.n.t.a[1], peek.n.t.origin].filter(Boolean).join(" · ") }),
         jsx("strong", { style: { display: "block", margin: "4px 0", font: `italic 400 18px/1.1 ${F.serif}`, color: th.ink }, children: peek.n.t.title }),
         peekText ? jsx("div", { style: { color: th.off }, children: peekText.slice(0, 220) }) : null,
         jsx("div", { style: { ...T.key, marginTop: 8 }, children: "let go to open" }),

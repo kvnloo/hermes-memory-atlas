@@ -98,8 +98,9 @@ test("every sort files every dot once, and a dot sits in (and wears the colour o
   const data = toAtlas(graph), N = data.tracks.length, sorts = makeSorts(data);
   assert.deepEqual(sorts.map((S) => S.id), ["purpose", "time", "use", "origin"]); // Proof is a pin: a name-suffix test can't say "proven"
   assert.equal(sorts[0].name.length, sorts[0].groups.length, "the Purpose pill has one letter per wedge, like Emotions");
-  // Use and Origin colour their dots by group; ring 2 (purpose) may only shade lightness, or an "Often" dot drifts to another use level's hue
-  for (const S of sorts.slice(2)) assert.ok(data.tracks.every((t) => S.org.path(t)[0][3][0] === 0), `${S.id}: ring-2 tints change lightness only, never hue`);
+  // no tint keyed by an index: a +12 L on one wedge made "Often" wear "Constantly" (critic pass 4), and a family's
+  // hue shift by first-seen order let a Build family wear Research's hue. Colour says the sort and nothing else.
+  for (const S of sorts) assert.ok(data.tracks.every((t) => S.org.path(t).every((r) => !r[3] || (r[3][0] === 0 && r[3][1] === 0))), `${S.id}: no ring-2/ring-3 tint shifts hue or lightness`);
   const wheel = new Set(data.groups.flatMap((G) => [G.night, G.color]));
   for (const S of sorts.slice(1)) for (const G of S.groups) assert.ok(!wheel.has(G.night), `${S.id}: ${G.id} does not reuse a purpose hue (${G.night})`);
   const timeHubs = Object.values(sorts[1].org.byId).map((G) => G.night);

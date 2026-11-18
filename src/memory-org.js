@@ -9,10 +9,9 @@
 //   leaf   = the skill or memory, oldest -> newest outward.
 // Views re-place the same leaves (atlas.js morphs every dot to its new spot): "purpose" is the wheel above; "time" is
 // the desktop star map's own axis (radius = last active, oldest at the core, date rings) with angle kept = purpose.
-import { WHEEL, WHEEL_BY_ID, classify, PROOF } from "./taxonomy.js";
+import { WHEEL, WHEEL_BY_ID, classify } from "./taxonomy.js";
 
 export const ORIGIN = { agent: [0, "agent-made"], learn: [1, "taught (/learn)"], used: [2, "installed"], memory: [0, "agent notes"], profile: [1, "about you"] };
-const TINTS = [[0, 6], [14, 12], [-14, -8], [8, -10], [-8, 10], [18, 0], [-18, 4]];
 const pretty = (s) => s.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 const tok = (id, k) => String(id).split(/[-_:]/)[k] ?? "";
 export const originOf = (n) => (n.kind === "memory" ? (n.memorySource === "profile" ? "profile" : "memory") : n.createdBy === "agent" ? "agent" : n.createdBy === "learn" ? "learn" : "used");
@@ -51,19 +50,18 @@ export function toAtlas(graph) {
     return m >= Math.max(3, Math.ceil(gN.get(g) / 12)) ? [k, pretty(k), -m] : ["more", "more", 1e9]; // a family is 1/12 of its wedge or folds into "more"
   });
   const famSize = count(fam.map((f, i) => gids[i] + "|" + f[0]), (k) => k);
-  const famIdx = new Map();
   // ring 3: origin, split only for families of 12+ whose part is 4+; otherwise one tuft per family
   const partN = count(nodes.map((n, i) => gids[i] + "|" + fam[i][0] + "|" + originOf(n)), (k) => k);
   const tracks = nodes.map((n, i) => {
     const gid = gids[i], f = fam[i], fk = gid + "|" + f[0], o = originOf(n);
     byId[gid].count++;
-    if (!famIdx.has(fk)) famIdx.set(fk, famIdx.size);
     const split = famSize.get(fk) >= 12 && partN.get(fk + "|" + o) >= 4;
     return {
       id: n.id, title: n.label, node: n, gid, origin: ORIGIN[o][1], born: bornOf(n),
       // atlas.js: `bpm` orders a style's leaves inner -> outer; `src` "web" rings the dot, "shortlist" enlarges it.
       bpm: n.timestamp ?? 0, src: n.pinned ? "shortlist" : n.createdBy === "agent" ? "web" : "",
-      a: [f[0], f[1], f[2], TINTS[famIdx.get(fk) % TINTS.length]],
+      // no ring-2 tint: Sound Atlas tints families by a measured trait; ours would only be first-seen order, a colour that lies
+      a: [f[0], f[1], f[2]],
       b: split ? [o, ORIGIN[o][1], ORIGIN[o][0]] : [f[0], f[1], 0],
       order: i,
     };
@@ -88,7 +86,7 @@ export function placeByTime(g) {
   for (const n of L) { const r = rOf(n.t.node.timestamp), a = n.a + (seed(n.id) - 0.5) * g.step * 2.2; n.r = r; n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; }
   const out = { 1: R + 120, 2: R + 62, 3: R + 34 };
   for (const n of g.byId.values()) if (n.level > 0 && n.level < 4) { n.x = Math.cos(n.a) * out[n.level]; n.y = Math.sin(n.a) * out[n.level]; }
-  g.outer = R + 24; g.R4 = R + 8; // bands: a thin purpose-coloured rim
+  g.outer = R + 24; g.R4 = R + 8; // bands: a thin rim (grey under Time: the purpose hubs are muted there)
   g.timeRings = dateRings(t0, t1).map(([t, label]) => ({ r: rOf(t), label }));
 }
 
@@ -111,7 +109,7 @@ export function dateRings(t0, t1) {
 // always speak the sort's language. Colour means the sort, never decoration:
 //   Purpose  the wheel's hues                Time   brightness = how recent (the star map's rule), placed on its axis
 //   Use      warmth = how often it is used   Origin one hue per source, none shared with a purpose
-// Ring 2 (purpose) under a non-Purpose sort only shades lightness, never hue, so a dot's hue is always the sort's word.
+// No ring is tinted by an index (a +12 L made "Often" wear "Constantly"), so a dot's colour is only the sort's word.
 // (Proof is a pin, not a sort: PROOF matches names like -review/-gates, "a skill that proves things", not "proven".)
 // Time keeps the star map's geometry (radius = last active, angle = purpose), so its hubs are still the purpose wedges;
 // a hub tapped there filters by purpose (hubSort), and the chips below filter by recency.
@@ -130,12 +128,11 @@ const ORIGIN_BANDS = [ // who put it there: the agent (mint), you teaching it (o
   band("used", "Installed", "#c9c2b2", "#7d786e", "came installed"), band("memory", "Agent notes", "#ff9f43", "#d9480f", "what the agent noted"),
   band("profile", "About you", "#ffc2a0", "#b0552a", "what it knows about you"),
 ];
-const RING2_TINT = [[0, 6], [0, 12], [0, -8], [0, -10], [0, 10], [0, 0], [0, 4], [0, -4]]; // lightness only (Sound Atlas: [0, FEEL_LIGHT])
 const useBand = (n) => { const u = n.useCount ?? 0; return u <= 0 ? "never" : u === 1 ? "once" : u < 5 ? "few" : u < 20 ? "often" : "constant"; };
 function regroup(data, bands, of) {
   const byId = {}; bands.forEach((b, i) => { byId[b.id] = { ...b, i, count: 0 }; });
   for (const t of data.tracks) byId[of(t)].count++;
-  const path = (t) => { const w = WHEEL_BY_ID[t.gid]; return [[t.gid, w.name, w.i, RING2_TINT[w.i]], [t.a[0], t.a[1], t.a[2]]]; }; // ring 2 = purpose, ring 3 = family
+  const path = (t) => { const w = WHEEL_BY_ID[t.gid]; return [[t.gid, w.name, w.i], [t.a[0], t.a[1], t.a[2]]]; }; // ring 2 = purpose, ring 3 = family; no tint, so hue and lightness are the sort's
   return { org: { byId, of, path, rows: data.org.rows }, groups: bands.map((b) => byId[b.id]).filter((G) => G.count) };
 }
 export function makeSorts(data) {

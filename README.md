@@ -22,12 +22,12 @@ double pulse when a choice is committed).
 | **Use** | Never · Once · A few · Often · Constantly | warmth: cold grey ember → gold |
 | **Origin** | Agent-made · Taught (/learn) · Installed · Agent notes · About you | who put it there; no hue shared with a purpose wedge |
 
-**✓ Proof skills** is a pin beside Since and Watch it learn, not a sort: it picks skills that prove things
+**Proof skills** is a pin beside Since and Watch it learn, not a sort: it picks skills that prove things
 (`-review`, `-gates`, `-receipts`, `-qualification`…). A name can say a skill proves things; it can't say the skill
 itself is proven, so the map doesn't claim it.
 
 Under every sort except Time, ring 2 is the purpose wedge and ring 3 the name family, so direction still reads. Ring 2
-only shades lightness, never hue, so a dot's hue always says the sort. The card's dots wear the same colour as on the map.
+and 3 carry no tint, so a dot's colour only ever says the sort. The card's dots wear the same colour as on the map.
 The purpose wheel's order is fixed (`src/taxonomy.js`): of all 2,520 orders, it puts the most `related_skills`
 links in neighbouring wedges, 1.76× the random-order mean on a real 372-skill graph. Memories are filed by subject,
 in the wedge of the skills they link to. Dots run oldest → newest outward; a ringed dot is agent-made.

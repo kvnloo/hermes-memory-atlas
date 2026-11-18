@@ -1858,6 +1858,71 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
   };
 }
 
+// vendor/sound-atlas/gestures.js
+var HOLD = 420;
+var SLOP = 8;
+var FORCE = 0.22;
+var ios = (() => {
+  if (navigator.vibrate) return null;
+  const label = document.createElement("label"), input = document.createElement("input");
+  input.type = "checkbox";
+  input.setAttribute("switch", "");
+  label.append(input);
+  label.style.cssText = "position:fixed;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;left:-9px;top:0";
+  document.body.append(label);
+  return label;
+})();
+var PAT = { touch: 12, land: 22, press: 35, keep: [16, 60, 30], release: [24, 60, 12], error: [12, 40, 12, 40, 12], beat: 10, bar: 20 };
+var ALIAS = { detent: "touch", tick: "touch", select: "touch", cancel: "release" };
+var RANK = { touch: 0, beat: 1, land: 2, bar: 2, release: 3, press: 4, error: 5, keep: 5 };
+var span = (p) => (Array.isArray(p) ? p.reduce((a, b) => a + b, 0) : p) + 20;
+var lastT = -1e9;
+var lastR = -1;
+var lastS = 0;
+function haptic(kind = "touch") {
+  kind = ALIAS[kind] ?? kind;
+  const now = performance.now(), r = RANK[kind] ?? 0, p = PAT[kind] ?? PAT.touch;
+  if (now - lastT < lastS && r <= lastR) return;
+  lastT = now;
+  lastR = r;
+  lastS = span(p);
+  if (navigator.vibrate) {
+    try {
+      navigator.vibrate(p);
+    } catch {
+    }
+    return;
+  }
+  ios?.click();
+}
+var ring = Object.assign(document.createElement("div"), { className: "press" });
+ring.setAttribute("aria-hidden", "true");
+document.body.append(ring);
+var pressRing = {
+  arm(x, y, color) {
+    ring.style.translate = `${x}px ${y}px`;
+    if (color) ring.style.setProperty("--c", color);
+    ring.classList.remove("on", "out");
+    void ring.offsetWidth;
+    ring.classList.add("arm");
+  },
+  fire(color) {
+    if (color) ring.style.setProperty("--c", color);
+    ring.classList.add("on");
+  },
+  move(x, y) {
+    ring.style.translate = `${x}px ${y}px`;
+  },
+  pulse(k) {
+    ring.style.scale = (1 + 0.22 * k).toFixed(3);
+  },
+  hide() {
+    ring.classList.remove("arm", "on");
+    ring.classList.add("out");
+    ring.style.scale = "";
+  }
+};
+
 // src/taxonomy.js
 var WHEEL = [
   {
@@ -1956,7 +2021,6 @@ function classify(n) {
 
 // src/memory-org.js
 var ORIGIN = { agent: [0, "agent-made"], learn: [1, "taught (/learn)"], used: [2, "installed"], memory: [0, "agent notes"], profile: [1, "about you"] };
-var TINTS = [[0, 6], [14, 12], [-14, -8], [8, -10], [-8, 10], [18, 0], [-18, 4]];
 var pretty = (s) => s.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 var tok = (id, k) => String(id).split(/[-_:]/)[k] ?? "";
 var originOf = (n) => n.kind === "memory" ? n.memorySource === "profile" ? "profile" : "memory" : n.createdBy === "agent" ? "agent" : n.createdBy === "learn" ? "learn" : "used";
@@ -2001,12 +2065,10 @@ function toAtlas(graph) {
     return m >= Math.max(3, Math.ceil(gN.get(g) / 12)) ? [k, pretty(k), -m] : ["more", "more", 1e9];
   });
   const famSize = count(fam.map((f, i) => gids[i] + "|" + f[0]), (k) => k);
-  const famIdx = /* @__PURE__ */ new Map();
   const partN = count(nodes.map((n, i) => gids[i] + "|" + fam[i][0] + "|" + originOf(n)), (k) => k);
   const tracks = nodes.map((n, i) => {
     const gid = gids[i], f = fam[i], fk = gid + "|" + f[0], o = originOf(n);
     byId[gid].count++;
-    if (!famIdx.has(fk)) famIdx.set(fk, famIdx.size);
     const split = famSize.get(fk) >= 12 && partN.get(fk + "|" + o) >= 4;
     return {
       id: n.id,
@@ -2018,7 +2080,8 @@ function toAtlas(graph) {
       // atlas.js: `bpm` orders a style's leaves inner -> outer; `src` "web" rings the dot, "shortlist" enlarges it.
       bpm: n.timestamp ?? 0,
       src: n.pinned ? "shortlist" : n.createdBy === "agent" ? "web" : "",
-      a: [f[0], f[1], f[2], TINTS[famIdx.get(fk) % TINTS.length]],
+      // no ring-2 tint: Sound Atlas tints families by a measured trait; ours would only be first-seen order, a colour that lies
+      a: [f[0], f[1], f[2]],
       b: split ? [o, ORIGIN[o][1], ORIGIN[o][0]] : [f[0], f[1], 0],
       order: i
     };
@@ -2034,8 +2097,8 @@ function placeByTime(g) {
     return;
   }
   const ts = L.map((n) => n.t.node.timestamp ?? 0).filter(Boolean);
-  const t0 = Math.min(...ts), t1 = Math.max(...ts), R = g.R4, r0 = R * 0.08, span = Math.max(t1 - t0, 1);
-  const rOf = (t) => r0 + (R - r0) * ((t || t0) - t0) / span;
+  const t0 = Math.min(...ts), t1 = Math.max(...ts), R = g.R4, r0 = R * 0.08, span2 = Math.max(t1 - t0, 1);
+  const rOf = (t) => r0 + (R - r0) * ((t || t0) - t0) / span2;
   const seed = (s) => {
     let h = 2166136261;
     for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
@@ -2057,18 +2120,18 @@ function placeByTime(g) {
   g.timeRings = dateRings(t0, t1).map(([t, label]) => ({ r: rOf(t), label }));
 }
 function dateRings(t0, t1) {
-  const D = 86400, span = t1 - t0, out = [];
+  const D = 86400, span2 = t1 - t0, out = [];
   const fmt = (t, o) => new Date(t * 1e3).toLocaleDateString("en-US", o);
-  if (span <= 0) return out;
-  if (span < 10 * D) for (let t = Math.ceil(t0 / D) * D; t < t1; t += D) out.push([t, fmt(t, { month: "short", day: "numeric" })]);
-  else if (span < 70 * D) {
+  if (span2 <= 0) return out;
+  if (span2 < 10 * D) for (let t = Math.ceil(t0 / D) * D; t < t1; t += D) out.push([t, fmt(t, { month: "short", day: "numeric" })]);
+  else if (span2 < 70 * D) {
     const w = 7 * D;
     for (let t = Math.ceil(t0 / w) * w; t < t1; t += w) out.push([t, fmt(t, { month: "short", day: "numeric" })]);
   } else {
     const d = new Date(t0 * 1e3);
     d.setUTCDate(1);
     d.setUTCHours(0, 0, 0, 0);
-    const step = span > 900 * D ? 12 : span > 400 * D ? 3 : 1;
+    const step = span2 > 900 * D ? 12 : span2 > 400 * D ? 3 : 1;
     for (d.setUTCMonth(d.getUTCMonth() + 1); d.getTime() / 1e3 < t1; d.setUTCMonth(d.getUTCMonth() + step)) out.push([d.getTime() / 1e3, fmt(d.getTime() / 1e3, step >= 12 ? { year: "numeric" } : { month: "short", year: "2-digit" })]);
   }
   const k = Math.ceil(out.length / 6);
@@ -2100,7 +2163,6 @@ var ORIGIN_BANDS = [
   band("memory", "Agent notes", "#ff9f43", "#d9480f", "what the agent noted"),
   band("profile", "About you", "#ffc2a0", "#b0552a", "what it knows about you")
 ];
-var RING2_TINT = [[0, 6], [0, 12], [0, -8], [0, -10], [0, 10], [0, 0], [0, 4], [0, -4]];
 var useBand = (n) => {
   const u = n.useCount ?? 0;
   return u <= 0 ? "never" : u === 1 ? "once" : u < 5 ? "few" : u < 20 ? "often" : "constant";
@@ -2113,7 +2175,7 @@ function regroup(data, bands, of) {
   for (const t of data.tracks) byId[of(t)].count++;
   const path = (t) => {
     const w = WHEEL_BY_ID[t.gid];
-    return [[t.gid, w.name, w.i, RING2_TINT[w.i]], [t.a[0], t.a[1], t.a[2]]];
+    return [[t.gid, w.name, w.i], [t.a[0], t.a[1], t.a[2]]];
   };
   return { org: { byId, of, path, rows: data.org.rows }, groups: bands.map((b) => byId[b.id]).filter((G) => G.count) };
 }
@@ -2332,6 +2394,7 @@ function Atlas({ data, sort, mode, lens, lit, onSelect, onHold, selected, atlasR
     jsx("svg", { key: "r", ref: rings, "data-testid": "time-rings", style: { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" } })
   ];
 }
+var wordOf = (S, t) => S && S.id !== "purpose" ? S.groups.find((G) => G.id === S.of(t))?.name : null;
 function Card({ node, data, graph, onPick, th, mode, narrow, cardRef, S, lens }) {
   const n = node.t.node, mem = n.kind === "memory";
   const card = mem ? (graph.memory ?? []).find((m) => m.title === n.label && (m.timestamp ?? null) === (n.timestamp ?? null)) ?? (graph.memory ?? []).find((m) => m.title === n.label) : null;
@@ -2346,12 +2409,12 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef, S, lens })
   return jsxs("div", { ref: cardRef, "data-testid": "card", style: { position: "absolute", ...place, ...T.sheet, zIndex: 3, overflow: "auto", padding: "16px 18px", font: `13px/1.45 ${F.sans}` }, children: [
     jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
       jsx("span", { style: { flex: "none", width: 9, height: 9, borderRadius: mem ? 2 : 9, transform: mem ? "rotate(45deg)" : "", background: dotOf(node.t) } }),
-      jsx("span", { style: T.key, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null].filter(Boolean).join(" \xB7 ") }),
+      jsx("span", { style: T.key, children: [wordOf(S, node.t), G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null].filter(Boolean).join(" \xB7 ") }),
       n.pinned ? jsx("span", { title: "pinned", style: T.key, children: "\xB7 pinned" }) : null,
       PROOF.test(n.id) ? jsx("span", { title: "a skill that proves things (reviews, gates, receipts, qualification)", style: { ...T.key, border: `1px solid ${th.line2}`, borderRadius: 9, padding: "3px 7px" }, children: "proof skill" }) : null
     ] }),
     jsx("strong", { style: { display: "block", margin: "8px 0 6px", font: `italic 400 24px/1.1 ${F.serif}`, color: th.ink, wordBreak: "break-word" }, children: n.label }),
-    jsx("div", { style: T.meta, children: [node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} uses`].filter(Boolean).join(" \xB7 ") }),
+    jsx("div", { style: T.meta, children: [node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} ${n.useCount === 1 ? "use" : "uses"}`].filter(Boolean).join(" \xB7 ") }),
     mem ? null : jsx("div", { style: T.meta, children: `learned ${fmtDate(n.createdAt ?? n.timestamp)} \xB7 last active ${fmtDate(n.timestamp)}` }),
     n.description ? jsx("div", { style: { margin: "12px 0 0", color: th.ink }, children: n.description }) : null,
     jsx("div", { "data-testid": "card-body", style: { margin: "12px 0", paddingTop: 10, borderTop: `1px solid ${th.line}`, fontSize: 12, color: mem ? th.ink : th.off, maxHeight: 340, overflow: "auto", overflowWrap: "anywhere" }, children: mdLines(body, th) }),
@@ -2367,42 +2430,7 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef, S, lens })
     })
   ] });
 }
-var HOLD = 420;
-var SLOP = 8;
 var AWAY = 24;
-var FORCE = 0.22;
-var PAT = { touch: 12, press: 35, keep: [16, 60, 30] };
-var haptic = (k) => {
-  try {
-    globalThis.navigator?.vibrate?.(PAT[k]);
-  } catch {
-  }
-};
-var ringEl = null;
-var ring = () => ringEl ?? (ringEl = Object.assign(document.body.appendChild(document.createElement("div")), { className: "ma-press" }));
-var pressRing = {
-  arm(x, y, c) {
-    const r = ring();
-    r.style.translate = `${x}px ${y}px`;
-    if (c) r.style.setProperty("--c", c);
-    r.classList.remove("on", "out");
-    void r.offsetWidth;
-    r.classList.add("arm");
-  },
-  fire(c) {
-    const r = ring();
-    if (c) r.style.setProperty("--c", c);
-    r.classList.add("on");
-  },
-  move(x, y) {
-    ring().style.translate = `${x}px ${y}px`;
-  },
-  hide() {
-    if (!ringEl) return;
-    ringEl.classList.remove("arm", "on");
-    ringEl.classList.add("out");
-  }
-};
 var hsl = (h) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2, d = M - m;
   const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0, H = !d ? 0 : M === r ? (g - b) / d % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4;
@@ -2422,18 +2450,18 @@ var glowOf = (S) => {
   return c[Math.floor(c.length / 2)];
 };
 var CSS = `
-.ma-press{--c:#5fd3dc;position:fixed;left:-36px;top:-36px;width:72px;height:72px;border-radius:50%;z-index:2147483000;pointer-events:none;opacity:0;
+body>.press[aria-hidden=true]{--c:#5fd3dc;position:fixed;left:-36px;top:-36px;width:72px;height:72px;border-radius:50%;z-index:2147483000;pointer-events:none;opacity:0;
   border:2px solid var(--c);box-shadow:0 0 24px color-mix(in srgb,var(--c) 45%,transparent),inset 0 0 18px color-mix(in srgb,var(--c) 30%,transparent);transform:scale(.3)}
-.ma-press.arm{animation:ma-press-arm .42s cubic-bezier(.3,.7,.3,1) forwards}
-.ma-press.on{animation:ma-press-on .28s cubic-bezier(.34,1.56,.64,1) forwards}
-.ma-press.out{animation:ma-press-out .22s ease-out forwards}
+body>.press[aria-hidden=true].arm{animation:ma-press-arm .42s cubic-bezier(.3,.7,.3,1) forwards}
+body>.press[aria-hidden=true].on{animation:ma-press-on .28s cubic-bezier(.34,1.56,.64,1) forwards}
+body>.press[aria-hidden=true].out{animation:ma-press-out .22s ease-out forwards}
 @keyframes ma-press-arm{from{opacity:0;transform:scale(.3)}to{opacity:.75;transform:scale(.85)}}
 @keyframes ma-press-on{from{opacity:.75;transform:scale(.85)}to{opacity:1;transform:scale(1.12)}}
 @keyframes ma-press-out{from{opacity:.6}to{opacity:0;transform:scale(1.5)}}
 .ma-root{--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1)}
 .ma-root .ma-chip{transition:transform .2s var(--spring)}
 .ma-root .ma-chip:active{transform:scale(.97)}
-@media (prefers-reduced-motion:reduce){.ma-root *,.ma-menu,.ma-press{animation:none!important;transition-duration:.01ms!important}}
+@media (prefers-reduced-motion:reduce){.ma-root *,.ma-root *::before,.ma-root *::after,.ma-menu,.ma-menu *::after,body>.press[aria-hidden=true]{animation:none!important;transition-duration:.01ms!important}}
 .ma-root .lensink{background:var(--lens);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 .ma-sort{flex:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px 0 10px;border-radius:9px;border:1px solid var(--rim);background:var(--pill);color:var(--ink);
   box-shadow:0 4px 14px rgba(0,0,0,var(--sh2));-webkit-touch-callout:none;user-select:none;touch-action:pan-x;transition:transform .25s var(--spring);cursor:pointer;font:inherit}
@@ -2684,7 +2712,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
     return () => m?.removeEventListener("change", f);
   }, []);
   const delta = useMemo(() => data ? sinceOf(data, seen) : null, [data, seen]);
-  const span = useMemo(() => {
+  const span2 = useMemo(() => {
     if (!data?.tracks.length) return null;
     const b = data.tracks.map((t) => t.born).filter(Boolean);
     return [Math.min(...b), Math.max(...b)];
@@ -2712,17 +2740,17 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
     };
   }, [data]);
   useEffect(() => {
-    if (!replay?.playing || !span) return;
+    if (!replay?.playing || !span2) return;
     let raf = 0;
-    const t0 = performance.now(), from = replay.t >= span[1] ? span[0] : replay.t, ms = 12e3 * (span[1] - from) / Math.max(1, span[1] - span[0]);
+    const t0 = performance.now(), from = replay.t >= span2[1] ? span2[0] : replay.t, ms = 12e3 * (span2[1] - from) / Math.max(1, span2[1] - span2[0]);
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / Math.max(ms, 1));
-      setReplay({ t: from + (span[1] - from) * k, playing: k < 1 });
+      setReplay({ t: from + (span2[1] - from) * k, playing: k < 1 });
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [replay?.playing, span]);
+  }, [replay?.playing, span2]);
   const lit = useMemo(() => {
     if (!data) return null;
     let xs = data.tracks;
@@ -2771,7 +2799,15 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
   const peeked = useRef(null);
   onHold.current = (phase, n, x, y) => {
     const r = box.current?.getBoundingClientRect();
-    const tone = n?.level === 4 ? lens?.(n.t) ?? hue(S.groups.find((G) => G.id === S.of(n.t)) ?? S.groups[0]) : th.ink;
+    const tone = n?.level === 4 ? lens?.(n.t) ?? hue(S.groups.find((G) => G.id === S.of(n.t)) ?? S.groups[0]) : n ? hue(S.org.byId[n.feel]) ?? th.ink : null;
+    if (phase === "fire" && n?.level !== 4) {
+      pressRing.hide();
+      if (n?.level === 1) {
+        haptic("keep");
+        onSelect.current(n);
+      }
+      return;
+    }
     if (phase === "arm") pressRing.arm(x, y, tone);
     else if (phase === "fire") {
       haptic("press");
@@ -2838,8 +2874,8 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
           jsx("input", {
             type: "range",
             "aria-label": "Timeline",
-            min: span[0],
-            max: span[1],
+            min: span2[0],
+            max: span2[1],
             step: 3600,
             value: Math.round(replay.t),
             style: { flex: 1, minWidth: 80, accentColor: th.ink },
@@ -2897,7 +2933,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
                 if (!proof) atlas.current?.flyToIds(data.tracks.filter((t) => PROOF.test(t.id)).map((t) => t.id), 700);
               },
               style: T.on(proof),
-              children: [narrow ? "\u2713 Proof" : "\u2713 Proof skills", jsx("small", { style: proof ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: data.tracks.filter((t) => PROOF.test(t.id)).length })]
+              children: [narrow || sel ? "Proof" : "Proof skills", jsx("small", { style: proof ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: data.tracks.filter((t) => PROOF.test(t.id)).length })]
             }),
             delta ? jsxs("button", {
               key: "pin-since",
@@ -2910,15 +2946,15 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
                 if (!since) atlas.current?.flyToIds(delta.ids, 700);
               },
               style: T.on(since),
-              children: [narrow ? "\u2726 Since" : "\u2726 Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} \xB7 ${delta.used.length} used` })]
+              children: [narrow || sel ? "\u2726 Since" : "\u2726 Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} \xB7 ${delta.used.length} used` })]
             }) : null,
             replay ? null : jsx("button", { key: "pin-watch", className: "ma-chip", "aria-label": "Watch it learn", onClick: () => {
               setSel(null);
-              setReplay({ t: span[0], playing: true });
-            }, style: T.ctl, children: narrow ? "\u25B6 Learn" : "\u25B6 Watch it learn" })
+              setReplay({ t: span2[0], playing: true });
+            }, style: T.ctl, children: narrow || sel ? "\u25B6 Learn" : "\u25B6 Watch it learn" })
           ].filter(Boolean);
           const pill = jsx(SortPill, { key: "sort", sorts, S, night, acc: SORT_VARS[mode]["--acc"], onPick: setSort });
-          const scroll = (key, kids) => jsx("div", { key, style: { flex: 1, minWidth: 0, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: "0 -10px 0 0", padding: "0 10px 0 0", ...T.fade }, children: kids });
+          const scroll = (key, kids) => jsx("div", { key, style: { flex: 1, minWidth: 0, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: narrow ? "0 -10px 0 0" : 0, padding: narrow ? "0 10px 0 0" : 0, ...T.fade }, children: kids });
           if (!narrow) return [jsxs("div", { key: "row", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, scroll("chips", chips), jsx("span", { key: "s1", style: T.sep }), ...pins] })];
           return [
             jsxs("div", { key: "r1", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, jsx("span", { key: "sp", style: { flex: 1 } }), ...pins] }),
@@ -2938,7 +2974,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
         zIndex: 5,
         font: `12px/1.4 ${F.sans}`
       }, children: [
-        jsx("div", { style: T.key, children: [data.org.byId[peek.n.t.gid]?.name, peek.n.t.a[1], peek.n.t.origin].filter(Boolean).join(" \xB7 ") }),
+        jsx("div", { style: T.key, children: [wordOf(S, peek.n.t), data.org.byId[peek.n.t.gid]?.name, peek.n.t.a[1], peek.n.t.origin].filter(Boolean).join(" \xB7 ") }),
         jsx("strong", { style: { display: "block", margin: "4px 0", font: `italic 400 18px/1.1 ${F.serif}`, color: th.ink }, children: peek.n.t.title }),
         peekText ? jsx("div", { style: { color: th.off }, children: peekText.slice(0, 220) }) : null,
         jsx("div", { style: { ...T.key, marginTop: 8 }, children: "let go to open" })
