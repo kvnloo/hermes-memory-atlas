@@ -433,7 +433,7 @@ void main() {
   };
 }
 var CSSBG = !new URLSearchParams(globalThis.location?.search ?? "").get("c")?.split(",").includes("nocssbg");
-function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false, stroke = 1, famLabelS = 0.42, declutter = false }) {
+function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false, stroke = 1, famLabelS = 0.42, declutter = false, node = 1 }) {
   const screen = canvas.getContext("2d"), layer = document.createElement("canvas"), lctx = layer.getContext("2d");
   let ctx = screen, layerKey = "", gen = 0;
   const fly = lite ? document.createElement("canvas") : null, fctx = fly?.getContext("2d");
@@ -1389,7 +1389,7 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
           ctx.fill();
           continue;
         }
-        const r = (n.level === 1 ? 26 : n.level === 2 ? 11 : 7.5) / Math.min(k, 1.6) * Math.min(1, 0.55 + s);
+        const r = node * (n.level === 1 ? 26 : n.level === 2 ? 11 : 7.5) / Math.min(k, 1.6) * Math.min(1, 0.55 + s);
         ctx.fillStyle = P.bg;
         ctx.strokeStyle = c;
         ctx.lineWidth = stroke * (sel ? 3 : 1.8) / Math.min(k, 1.6);
@@ -1424,12 +1424,13 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
           if (n.level === 1 && s >= 1.2) away.push(n);
           continue;
         }
+        if (fr && n.level > 1 && (y < fr.y + 6 || y > fr.y + fr.h - 6)) continue;
         ctx.globalAlpha = a * fade * k;
         const ux = Math.cos(n.va), uy = Math.sin(n.va);
         if (n.level === 1) {
           ctx.font = "13px 'Archivo Black', sans-serif";
           const str = n.name.toUpperCase();
-          let lx = x + ux * 38 * Math.min(1, 0.55 + s), ly = y + uy * 30 * Math.min(1, 0.55 + s);
+          let lx = x + ux * (12 + 26 * node) * Math.min(1, 0.55 + s), ly = y + uy * (4 + 26 * node) * Math.min(1, 0.55 + s);
           if (fr && (ly < fr.y + 10 || ly > fr.y + fr.h - 10)) continue;
           if (fr) {
             const w = ctx.measureText(str).width, al = Math.abs(ux) < 0.3 ? 0.5 : ux > 0 ? 0 : 1;
@@ -1486,7 +1487,7 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
     kick();
   }
   function drawGlow(P) {
-    const now = performance.now(), G = glow, f = G.f, sm = (x) => x * x * (3 - 2 * x);
+    const now = performance.now(), G = glow, f = g.byId.get("f:" + G.gid), sm = (x) => x * x * (3 - 2 * x);
     G.k = G.out ? Math.max(0, G.k0 * (1 - (now - G.out) / 480)) : Math.min(1, (now - G.t0) / 320);
     if (G.out && G.k <= 0) {
       glow = null;
@@ -1512,7 +1513,7 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
     ctx.arc(0, 0, hr, 0, TAU2);
     ctx.fill();
     if (f) {
-      const nodes = subtree(f).map((id) => g.byId.get(id)), arms = nodes.filter((n) => n.level < 4), leaves = nodes.filter((n) => n.level === 4 && (n.al ?? 1) > 0.5);
+      const nodes = subtree(f).map((id) => g.byId.get(id)).filter(Boolean), arms = nodes.filter((n) => n.level < 4), leaves = nodes.filter((n) => n.level === 4 && (n.al ?? 1) > 0.5);
       const fr = ctx.createRadialGradient(0, 0, Math.max(0, R2 - FE), 0, 0, R2 + 1);
       fr.addColorStop(0, c);
       fr.addColorStop(1, "rgba(0,0,0,0)");
@@ -1750,11 +1751,11 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
       ctx.fill();
     });
   }
-  function text(str, x, y, ux, fill, halo, node) {
+  function text(str, x, y, ux, fill, halo, node2) {
     ctx.textAlign = Math.abs(ux) < 0.3 ? "center" : ux > 0 ? "left" : "right";
-    if (node) {
+    if (node2) {
       const w = ctx.measureText(str).width, l = ctx.textAlign === "center" ? x - w / 2 : ctx.textAlign === "left" ? x : x - w;
-      tags.push({ n: node, l: l - 8, r: l + w + 8, t: y - 16, b: y + 16 });
+      tags.push({ n: node2, l: l - 8, r: l + w + 8, t: y - 16, b: y + 16 });
     }
     ctx.strokeStyle = halo;
     ctx.lineWidth = 6;
@@ -2067,6 +2068,88 @@ function dateRings(t0, t1) {
   const k = Math.ceil(out.length / 6);
   return out.filter((_, i) => i % k === 0);
 }
+var DAY = 86400;
+var band = (id, name, night, color, ask) => ({ id, name, night, color, ask });
+var TIME_BANDS = [
+  // dim and far = long ago, bright = just now; day colours run the other way on a light plate
+  band("earlier", "Earlier", "#5d6c8f", "#b9c2d6", "more than 3 months before the latest"),
+  band("quarter", "3 months", "#7d93c4", "#8d9cc0", "within 3 months"),
+  band("month", "Last month", "#a3baf0", "#5d73a8", "within 30 days"),
+  band("week", "Last week", "#cddcff", "#33508f", "within 7 days"),
+  band("day", "Last day", "#ffffff", "#14286b", "within a day of the latest")
+];
+var USE_BANDS = [
+  // embers: cold grey = never reached for, gold = reached for constantly
+  band("never", "Never", "#77716a", "#a9a398", "not used yet"),
+  band("once", "Once", "#a07a4c", "#9c7244", "used once"),
+  band("few", "A few", "#cf8f3c", "#b8741c", "2-4 uses"),
+  band("often", "Often", "#f2ab3a", "#c47a08", "5-19 uses"),
+  band("constant", "Constantly", "#ffd36b", "#a35f00", "20+ uses")
+];
+var ORIGIN_BANDS = [
+  // who put it there: the agent (Agents' teal), you teaching it (Think's violet), the box (neutral), notes (amber)
+  band("agent", "Agent-made", "#5fd3dc", "#2b8a93", "the agent wrote it"),
+  band("learn", "Taught", "#b59cff", "#6d4bc4", "you taught it (/learn)"),
+  band("used", "Installed", "#a9a398", "#7d786e", "came installed"),
+  band("memory", "Agent notes", "#ff9f43", "#d9480f", "what the agent noted"),
+  band("profile", "About you", "#ffc2a0", "#b0552a", "what it knows about you")
+];
+var PROOF_BANDS = [band("proven", "Proven", "#4fd69a", "#1f8a5b", "receipts, gates, qualification"), band("unproven", "Unproven", "#77716a", "#a9a398", "no proof attached")];
+var RING2_TINT = [[0, 6], [14, 12], [-14, -8], [8, -10], [-8, 10], [18, 0], [-18, 4], [10, -4]];
+var useBand = (n) => {
+  const u = n.useCount ?? 0;
+  return u <= 0 ? "never" : u === 1 ? "once" : u < 5 ? "few" : u < 20 ? "often" : "constant";
+};
+function regroup(data, bands, of) {
+  const byId = {};
+  bands.forEach((b, i) => {
+    byId[b.id] = { ...b, i, count: 0 };
+  });
+  for (const t of data.tracks) byId[of(t)].count++;
+  const path = (t) => {
+    const w = WHEEL_BY_ID[t.gid];
+    return [[t.gid, w.name, w.i, RING2_TINT[w.i]], [t.a[0], t.a[1], t.a[2]]];
+  };
+  return { org: { byId, of, path, rows: data.org.rows }, groups: bands.map((b) => byId[b.id]).filter((G) => G.count) };
+}
+function makeSorts(data) {
+  const ts = data.tracks.map((t) => t.node.timestamp ?? 0).filter(Boolean), t1 = ts.length ? Math.max(...ts) : 0;
+  const timeOf = (t) => {
+    const d = t1 - (t.node.timestamp ?? 0);
+    return d <= DAY ? "day" : d <= 7 * DAY ? "week" : d <= 30 * DAY ? "month" : d <= 91 * DAY ? "quarter" : "earlier";
+  };
+  const timeById = {};
+  TIME_BANDS.forEach((b, i) => {
+    timeById[b.id] = { ...b, i, count: 0 };
+  });
+  for (const t of data.tracks) timeById[timeOf(t)].count++;
+  const purpose = { id: "purpose", name: "Purpose", legend: "what it's for", org: data.org, groups: data.groups, of: (t) => t.gid, hubSort: "purpose", hubOf: (t) => t.gid, color: null };
+  const time = {
+    id: "time",
+    name: "Time",
+    legend: "long ago \u2194 just now",
+    org: data.timeOrg,
+    groups: TIME_BANDS.map((b) => timeById[b.id]).filter((G) => G.count),
+    of: timeOf,
+    hubSort: "purpose",
+    hubOf: (t) => t.gid,
+    color: (night) => (t) => {
+      const G = timeById[timeOf(t)];
+      return night ? G.night : G.color;
+    }
+  };
+  const mk = (id, name, legend, bands, of) => {
+    const r = regroup(data, bands, of);
+    return { id, name, legend, ...r, of, hubSort: id, hubOf: of, color: null };
+  };
+  return [
+    purpose,
+    time,
+    mk("use", "Use", "never \u2194 constantly", USE_BANDS, (t) => useBand(t.node)),
+    mk("origin", "Origin", "who put it there", ORIGIN_BANDS, (t) => originOf(t.node)),
+    mk("proof", "Proof", "receipts or not", PROOF_BANDS, (t) => PROOF.test(t.id) ? "proven" : "unproven")
+  ];
+}
 
 // assets/fonts/ArchivoBlack-Regular.woff2
 var ArchivoBlack_Regular_default = "data:font/woff2;base64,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";
@@ -2114,10 +2197,12 @@ var tokens = (th) => {
     display: "inline-flex",
     alignItems: "center",
     gap: 5,
-    padding: "0 9px",
+    padding: "0 8px",
     borderRadius: 9,
     lineHeight: 1,
-    border: `1px solid ${th.line2}`,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: th.line2,
     background: th.ctl,
     boxShadow: `0 2px 8px rgba(0,0,0,${th.sh})`,
     font: `600 12px ${F.sans}`,
@@ -2152,45 +2237,6 @@ var THEME_KEY = "memory-atlas.theme";
 var SEEN_KEY = "memory-atlas.seen";
 var fmtDate = (ts) => ts ? new Date(ts * 1e3).toLocaleDateString(void 0, { day: "numeric", month: "short", year: "numeric" }) : "undated";
 var narrowQ = () => globalThis.matchMedia?.("(max-width: 600px)").matches ?? false;
-var VIEWS = [
-  { id: "purpose", name: "Purpose", hint: "angle = what it's for \xB7 ring 2 = family \xB7 ring 3 = origin \xB7 outward = newer" },
-  { id: "time", name: "Time", hint: "the star map's axis: core = oldest, rim = active now \xB7 angle = purpose" }
-];
-var hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-var ramp = (a, b, k) => {
-  const A = hex(a), B = hex(b), q = Math.round(Math.max(0, Math.min(1, k)) * 7) / 7;
-  return "#" + A.map((x, i) => Math.round(x + (B[i] - x) * q).toString(16).padStart(2, "0")).join("");
-};
-var C = {
-  // [day, night]
-  skill: ["#2f6fd6", "#6ea8ff"],
-  memory: ["#d9480f", "#ff9f43"],
-  agent: ["#2b8a93", "#5fd3dc"],
-  learn: ["#6d4bc4", "#b59cff"],
-  used: ["#8a857a", "#8f8a80"],
-  proof: ["#1f8a5b", "#4fd69a"],
-  old: ["#c9cfdb", "#2c3a55"],
-  new: ["#1d3a8a", "#dfe9ff"],
-  cold: ["#d8cfb8", "#4a4030"],
-  hot: ["#b35c00", "#ffcf5a"]
-};
-var LENSES = [
-  { id: "area", name: "Area", make: () => ({ fn: null, key: [] }) },
-  { id: "kind", name: "Kind", make: (d, k) => ({ fn: (t) => C[t.node.kind === "memory" ? "memory" : "skill"][k], key: [["skill", C.skill[k]], ["memory", C.memory[k]]] }) },
-  { id: "age", name: "Age", make: (d, k) => {
-    const ts = d.tracks.map((t) => t.node.timestamp ?? 0).filter(Boolean), t0 = Math.min(...ts), t1 = Math.max(...ts);
-    return { fn: (t) => ramp(C.old[k], C.new[k], ((t.node.timestamp ?? t0) - t0) / Math.max(1, t1 - t0)), key: [["long ago", C.old[k]], ["active now", C.new[k]]] };
-  } },
-  { id: "use", name: "Use", make: (d, k) => {
-    const m = Math.sqrt(Math.max(1, ...d.tracks.map((t) => t.node.useCount ?? 0)));
-    return { fn: (t) => t.node.useCount ? ramp(C.cold[k], C.hot[k], Math.sqrt(t.node.useCount) / m) : null, key: [["unused", null], ["used once", C.cold[k]], ["most used", C.hot[k]]] };
-  } },
-  { id: "origin", name: "Who made it", make: (d, k) => ({
-    fn: (t) => C[t.node.kind === "memory" ? "memory" : originOf(t.node)][k],
-    key: [["agent-made", C.agent[k]], ["taught (/learn)", C.learn[k]], ["installed", C.used[k]], ["memory", C.memory[k]]]
-  }) },
-  { id: "proven", name: "Proven", make: (d, k) => ({ fn: (t) => PROOF.test(t.id) ? C.proof[k] : null, key: [["receipts, gates, qualification", C.proof[k]]] }) }
-];
 var fitTime = (A, ms) => {
   const r = A.region, h = A.graph.byId.get("f:" + A.graph.root.children[0]?.feel), R = h ? Math.hypot(h.x, h.y) : A.graph.R4;
   A.flyCam({ x: 0, y: 0, s: Math.max(0.05, Math.min((r.w / 2 - 78) / R, (r.h / 2 - 22) / R)) }, ms);
@@ -2200,7 +2246,7 @@ var freeRegion = (canvas, chrome) => {
   const top = L ? L.bottom - c.top + 8 : 0, bot = K && phone ? K.top - c.top - 8 : B ? B.top - c.top - 8 : c.height, right = K && !phone ? K.left - c.left - 8 : c.width;
   return { x: 0, y: top, w: Math.max(80, right), h: Math.max(80, bot - top) };
 };
-function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasRef, settled, chrome }) {
+function Atlas({ data, sort, mode, lens, lit, onSelect, onHold, selected, atlasRef, settled, chrome }) {
   const canvas = useRef(null), rings = useRef(null), fitted = useRef(null);
   useEffect(() => {
     const A = createAtlas({
@@ -2209,6 +2255,7 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
       stroke: 0.55,
       famLabelS: 0.62,
       declutter: true,
+      node: 0.5,
       onTap: (n) => onSelect.current(n ?? null),
       onHold: (...a) => onHold.current(...a)
     });
@@ -2231,12 +2278,12 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
   useEffect(() => {
     const A = atlasRef.current;
     if (!A) return;
-    A.setTracks(data.tracks, view === "time" ? data.timeOrg : data.org);
-    if (fitted.current !== view) {
-      fitted.current = view;
-      view === "time" ? fitTime(A, 600) : A.fitAll(600);
+    A.setTracks(data.tracks, sort.org);
+    if (fitted.current !== sort.id) {
+      fitted.current = sort.id;
+      sort.id === "time" ? fitTime(A, 700) : A.fitAll(700);
     }
-  }, [data, view]);
+  }, [data, sort]);
   useEffect(() => {
     atlasRef.current?.setLens(lens);
   }, [lens]);
@@ -2257,7 +2304,7 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
     }
   }, [selected, data, lit]);
   useEffect(() => {
-    if (view !== "time") return;
+    if (sort.id !== "time") return;
     let raf = 0, key = "";
     const tick = () => {
       raf = requestAnimationFrame(tick);
@@ -2274,7 +2321,7 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
       cancelAnimationFrame(raf);
       if (rings.current) rings.current.innerHTML = "";
     };
-  }, [view, mode]);
+  }, [sort.id, mode]);
   return [
     jsx("canvas", { key: "c", ref: canvas, style: { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", touchAction: "none" } }),
     jsx("svg", { key: "r", ref: rings, "data-testid": "time-rings", style: { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" } })
@@ -2288,10 +2335,10 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
   const byId = new Map(data.tracks.map((t) => [t.id, t]));
   const G = data.org.byId[node.t.gid];
   const T = tokens(th), hue = (g) => mode === "light" ? g?.color : g?.night;
-  const place = narrow ? { left: 8, right: 8, bottom: 8, height: "46%" } : { right: 10, top: 10, bottom: 10, width: 400 };
+  const place = narrow ? { left: 8, right: 8, bottom: 8, height: "46%" } : { right: 14, top: 10, bottom: 10, width: 400 };
   const body = mem ? card?.body ?? n.label : detail.isLoading ? "loading\u2026" : detail.data?.content ?? "(no preview: enable the plugin's backend)";
   return jsxs("div", { ref: cardRef, "data-testid": "card", style: { position: "absolute", ...place, ...T.sheet, zIndex: 3, overflow: "auto", padding: "16px 18px", font: `13px/1.45 ${F.sans}` }, children: [
-    jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, paddingRight: 36 }, children: [
+    jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
       jsx("span", { style: { flex: "none", width: 9, height: 9, borderRadius: mem ? 2 : 9, transform: mem ? "rotate(45deg)" : "", background: hue(G) } }),
       jsx("span", { style: T.key, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null].filter(Boolean).join(" \xB7 ") }),
       n.pinned ? jsx("span", { title: "pinned", style: T.key, children: "\xB7 pinned" }) : null,
@@ -2301,7 +2348,7 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
     jsx("div", { style: T.meta, children: [node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} uses`].filter(Boolean).join(" \xB7 ") }),
     mem ? null : jsx("div", { style: T.meta, children: `learned ${fmtDate(n.createdAt ?? n.timestamp)} \xB7 last active ${fmtDate(n.timestamp)}` }),
     n.description ? jsx("div", { style: { margin: "12px 0 0", color: th.ink }, children: n.description }) : null,
-    jsx("div", { style: { margin: "12px 0", paddingTop: 10, borderTop: `1px solid ${th.line}`, fontSize: 12, color: mem ? th.ink : th.off, maxHeight: 340, overflow: "auto", overflowWrap: "anywhere" }, children: mdLines(body, th) }),
+    jsx("div", { "data-testid": "card-body", style: { margin: "12px 0", paddingTop: 10, borderTop: `1px solid ${th.line}`, fontSize: 12, color: mem ? th.ink : th.off, maxHeight: 340, overflow: "auto", overflowWrap: "anywhere" }, children: mdLines(body, th) }),
     rel.length ? jsx("div", { style: { ...T.key, margin: "4px 0 6px" }, children: `Linked \xB7 ${rel.length}` }) : null,
     ...rel.slice(0, 40).map((id) => {
       const t = byId.get(id), g = data.org.byId[t?.gid];
@@ -2314,6 +2361,232 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
     })
   ] });
 }
+var HOLD = 420;
+var SLOP = 8;
+var AWAY = 24;
+var hsl = (h) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2, d = M - m;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0, H = !d ? 0 : M === r ? (g - b) / d % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [Math.round((H * 60 + 360) % 360), s, l];
+};
+var lift = (h) => {
+  const [H, S, L] = hsl(h);
+  return `hsl(${H},${Math.round(S * 100)}%,${Math.round(Math.max(0.64, L) * 100)}%)`;
+};
+var stopsOf = (S, night) => S.groups.map((G) => night ? lift(G.night) : G.color);
+var inkOf = (S, night) => {
+  const c = stopsOf(S, night);
+  return `linear-gradient(90deg,${(c.length > 1 ? c : [c[0], c[0]]).join(",")})`;
+};
+var glowOf = (S) => {
+  const c = stopsOf(S, 1);
+  return c[Math.floor(c.length / 2)];
+};
+var CSS = `
+.ma-root{--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1)}
+.ma-root .lensink{background:var(--lens);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+.ma-sort{flex:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px 0 10px;border-radius:9px;border:1px solid var(--rim);background:var(--pill);color:var(--ink);
+  box-shadow:0 4px 14px rgba(0,0,0,var(--sh2));-webkit-touch-callout:none;user-select:none;touch-action:pan-x;transition:transform .25s var(--spring);cursor:pointer;font:inherit}
+.ma-sort .sk{font:9px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.ma-sort b{font:700 12px 'Instrument Sans',sans-serif}
+.ma-sort svg{width:10px;height:10px;transition:transform .25s var(--ease)}
+.ma-sort:active,.ma-sort.arming{transform:scale(.94)}
+.ma-sort.open svg{transform:rotate(180deg)}
+.ma-menu{position:absolute;left:0;bottom:calc(100% + 6px);min-width:220px;padding:5px;border-radius:14px;background:var(--menu);border:1px solid var(--line2);z-index:6;
+  box-shadow:0 18px 44px rgba(0,0,0,var(--sh3));transform-origin:18px 100%;opacity:0;transform:scale(.86) translateY(8px);transition:opacity .16s var(--ease),transform .26s var(--spring)}
+.ma-menu.on{opacity:1;transform:none}
+.ma-menu button{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:none;color:var(--ink);text-align:left;cursor:pointer;
+  transition:background .12s,transform .2s var(--spring);position:relative;overflow:hidden;isolation:isolate;font:inherit}
+.ma-menu button>*{position:relative;z-index:1}
+.ma-menu button b{font:600 14px 'Instrument Sans',sans-serif}
+.ma-menu button small{font:10px 'IBM Plex Mono',monospace;color:var(--mute);white-space:nowrap}
+.ma-menu button.on b::after{content:" \\2713";color:var(--acc)}
+.ma-menu .fill{position:absolute;inset:0;z-index:0;border-radius:inherit;background:var(--fill);opacity:0;transform-origin:0 0;pointer-events:none;transition:transform .38s cubic-bezier(.3,.8,.2,1),opacity .1s linear}
+.ma-menu button.lit .fill{opacity:1}
+.ma-menu button:not(.lit) .fill{transition:opacity .18s var(--ease)}
+.ma-menu button.still .fill{transition:none}
+.ma-menu .bleed{position:absolute;z-index:1;font:10px 'IBM Plex Mono',monospace;white-space:nowrap;filter:blur(2.5px);opacity:0;pointer-events:none;transform-origin:50% 50%}
+.ma-menu button.bleeding .bleed{animation:ma-bleed .42s cubic-bezier(.2,.7,.2,1) both}
+@keyframes ma-bleed{0%{opacity:.95;transform:scale(1)}100%{opacity:0;transform:scale(1.7,2.6)}}
+.ma-menu button::after{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .25s var(--ease);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.9) 22%,rgba(255,255,255,.9) 70%,transparent) 12px 2px/calc(100% - 24px) 1px no-repeat,
+    radial-gradient(110% 80% at 24% -28%,rgba(255,255,255,.72),rgba(255,255,255,0) 62%),
+    linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,.06) 46%,rgba(0,0,0,0) 54%,rgba(0,0,0,.06) 80%,rgba(255,255,255,.2));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -1px 1px rgba(255,255,255,.25),inset 0 -6px 10px -6px rgba(0,0,0,.25),inset 0 0 0 1px rgba(255,255,255,.2)}
+.ma-menu button.lit::after{opacity:1}
+.ma-menu button.lit{box-shadow:0 6px 18px rgba(0,0,0,.35),0 9px 22px -7px color-mix(in srgb,var(--glow) 65%,transparent);transition:background .12s,transform .3s var(--spring),box-shadow .3s}
+.ma-menu button.hot{transform:scale(1.03)}
+.ma-menu.picking button.on:not(.hot) .fill,.ma-menu.picking button.on:not(.hot)::after{opacity:.28}
+.ma-menu.picking button.on:not(.hot){box-shadow:none}
+.ma-menu button.inked b,.ma-menu button.inked b::after{color:#0d1112}
+.ma-menu button.inked small.lensink{background:none;-webkit-text-fill-color:#0d1112;color:#0d1112;font-weight:600}
+.ma-menu.picking button.on:not(.hot) b,.ma-menu.picking button.on:not(.hot) b::after{color:var(--ink)}
+.ma-menu.picking button.on:not(.hot) small.lensink{background:var(--lens);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+`;
+var useCss = () => useEffect(() => {
+  if (document.getElementById("memory-atlas-css")) return;
+  const el = document.createElement("style");
+  el.id = "memory-atlas-css";
+  el.textContent = CSS;
+  document.head.appendChild(el);
+}, []);
+var SORT_VARS = {
+  dark: { "--pill": "rgba(22,28,29,.96)", "--rim": "rgba(236,232,223,.55)", "--menu": "#1b2223", "--acc": "#5fd3dc", "--sh2": ".5", "--sh3": ".6" },
+  light: { "--pill": "rgba(251,250,247,.97)", "--rim": "rgba(27,26,23,.45)", "--menu": "#fbfaf7", "--acc": "#2b8a93", "--sh2": ".14", "--sh3": ".18" }
+};
+function SortName({ S, night }) {
+  if (S.id !== "purpose") return jsx("b", { "data-testid": "sort-name", className: "lensink", style: { "--lens": inkOf(S, night) }, children: S.name });
+  const c = stopsOf(S, night);
+  return jsx("b", { "data-testid": "sort-name", children: [...S.name].map((ch, i) => jsx("span", { style: { color: c[i % c.length] }, children: ch }, i)) });
+}
+function SortPill({ sorts, S, onPick, night }) {
+  const [open, setOpen2] = useState(null);
+  const btn = useRef(null), menu = useRef(null), sm = useRef({ down: false, fired: false, hot: null, x: 0, y: 0, t: 0 });
+  const bloom = (b, still = false) => {
+    const f = b.querySelector(".fill"), sub = b.querySelector("small"), bl = b.querySelector(".bleed"), W = b.offsetWidth, H = b.offsetHeight;
+    if (!f || !sub) return;
+    const sx = sub.offsetLeft - 2, sy = sub.offsetTop - 1, sw = sub.offsetWidth + 4, sh = sub.offsetHeight + 2;
+    if (bl) Object.assign(bl.style, { left: `${sub.offsetLeft}px`, top: `${sub.offsetTop}px` });
+    clearTimeout(b._ink);
+    b.classList.remove("lit", "inked", "bleeding");
+    b.classList.toggle("still", still);
+    f.style.transform = still ? "" : `translate(${sx}px, ${sy}px) scale(${(sw / W).toFixed(4)}, ${(sh / H).toFixed(4)})`;
+    void f.offsetWidth;
+    f.style.transform = "";
+    b.classList.add("lit");
+    if (still) b.classList.add("inked");
+    else {
+      b.classList.add("bleeding");
+      b._ink = setTimeout(() => b.classList.contains("lit") && b.classList.add("inked"), 150);
+    }
+  };
+  const light = (b) => {
+    const m = sm.current;
+    if (b === m.hot) return;
+    m.hot?.classList.remove("hot", "lit", "inked");
+    m.hot = b;
+    menu.current?.classList.toggle("picking", !!b && !b.classList.contains("on"));
+    if (b) {
+      b.classList.add("hot");
+      if (!b.classList.contains("on")) bloom(b);
+    }
+  };
+  const close = () => {
+    sm.current.hot = null;
+    menu.current?.classList.remove("on");
+    setTimeout(() => setOpen2((o) => o?.closing ? null : o), 180);
+    setOpen2((o) => o ? { ...o, closing: true } : o);
+  };
+  const choose = (b) => setTimeout(() => {
+    close();
+    if (b.dataset.sort !== S.id) onPick(b.dataset.sort);
+  }, 260);
+  useEffect(() => {
+    if (!open || open.closing || !menu.current) return;
+    const on = menu.current.querySelector("button.on");
+    if (on) bloom(on, true);
+    void menu.current.offsetWidth;
+    menu.current.classList.add("on");
+    const out = (e) => {
+      if (!e.target.closest?.(".ma-menu, .ma-sort")) close();
+    };
+    document.addEventListener("pointerdown", out, true);
+    return () => document.removeEventListener("pointerdown", out, true);
+  }, [open?.closing, !!open]);
+  const away = (x, y) => {
+    const d = (el) => {
+      const r = el?.getBoundingClientRect();
+      return r ? Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) : 1e9;
+    };
+    return Math.min(d(menu.current), d(btn.current)) > AWAY;
+  };
+  const disarm = () => {
+    const m = sm.current;
+    m.down = false;
+    clearTimeout(m.t);
+    btn.current?.classList.remove("arming");
+  };
+  const down = (e) => {
+    if (e.button > 0) return;
+    const m = sm.current;
+    Object.assign(m, { down: true, fired: false, x: e.clientX, y: e.clientY });
+    btn.current.setPointerCapture?.(e.pointerId);
+    btn.current.classList.add("arming");
+    m.t = setTimeout(() => {
+      m.fired = true;
+      setOpen2({ held: true });
+    }, HOLD);
+  };
+  const move = (e) => {
+    const m = sm.current;
+    if (!m.down) return;
+    if (m.fired) {
+      if (away(e.clientX, e.clientY)) {
+        disarm();
+        return close();
+      }
+      light(document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".ma-menu [data-sort]") ?? null);
+    } else if (Math.hypot(e.clientX - m.x, e.clientY - m.y) > SLOP) disarm();
+  };
+  const up = (e) => {
+    const m = sm.current;
+    if (!m.down) return;
+    const fired = m.fired;
+    disarm();
+    if (fired) {
+      if (m.hot) choose(m.hot);
+      return;
+    }
+    if (e.type === "pointercancel" || Math.hypot(e.clientX - m.x, e.clientY - m.y) > SLOP) return;
+    open && !open.closing ? close() : setOpen2({ held: false });
+  };
+  return jsxs("div", { style: { position: "relative", flex: "none" }, children: [
+    jsxs("button", {
+      ref: btn,
+      "data-testid": "sort",
+      className: `ma-sort${open && !open.closing ? " open" : ""}`,
+      "aria-haspopup": "menu",
+      "aria-expanded": !!open && !open.closing,
+      "aria-label": `Sort the atlas by (now ${S.name})`,
+      onPointerDown: down,
+      onPointerMove: move,
+      onPointerUp: up,
+      onPointerCancel: up,
+      onContextMenu: (e) => e.preventDefault(),
+      children: [
+        jsx("span", { className: "sk", children: "Sort" }),
+        jsx(SortName, { S, night }),
+        jsx("svg", { viewBox: "0 0 10 10", "aria-hidden": true, children: jsx("path", { d: "M2 6.5 5 3.5l3 3", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" }) })
+      ]
+    }),
+    open ? jsx("div", {
+      ref: menu,
+      className: "ma-menu",
+      role: "menu",
+      onPointerDown: (e) => {
+        const b = e.target.closest("[data-sort]");
+        if (b) light(b);
+      },
+      onClick: (e) => {
+        const b = e.target.closest("[data-sort]");
+        if (!b) return;
+        if (b !== sm.current.hot) light(b);
+        choose(b);
+      },
+      children: sorts.map((X) => {
+        const ink = inkOf(X, 1), txt = inkOf(X, night);
+        return jsxs("button", {
+          role: "menuitemradio",
+          "aria-checked": X.id === S.id,
+          "data-sort": X.id,
+          className: X.id === S.id ? "on" : "",
+          style: { "--fill": ink, "--glow": glowOf(X), "--lens": txt },
+          children: [jsx("i", { className: "fill" }), jsx("i", { className: "bleed lensink", "aria-hidden": true, style: { "--lens": ink }, children: X.legend }), jsx("b", { children: X.name }), jsx("small", { className: "lensink", children: X.legend })]
+        }, X.id);
+      })
+    }) : null
+  ] });
+}
 function sinceOf(data, seen) {
   if (!seen) return null;
   const fresh = data.tracks.filter((t) => t.born > seen), used = data.tracks.filter((t) => t.born <= seen && (t.node.timestamp ?? 0) > seen);
@@ -2324,9 +2597,9 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
   const q = useQuery({ queryKey: [ID, "graph"], queryFn: () => rest("/graph"), staleTime: 15e3, refetchInterval: 2e4 });
   const data = useMemo(() => q.data ? toAtlas(q.data) : null, [q.data]);
   const [sel, setSel] = useState(null);
-  const [view, setViewState] = useState("purpose");
-  const [lensId, setLensId] = useState("area");
+  const [sortId, setSortId] = useState("purpose");
   const [areas, setAreas] = useState(() => /* @__PURE__ */ new Set());
+  const [wedges, setWedges] = useState(() => /* @__PURE__ */ new Set());
   const [since, setSince] = useState(false);
   const [replay, setReplay] = useState(null);
   const [peek, setPeek] = useState(null);
@@ -2350,7 +2623,12 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
     const b = data.tracks.map((t) => t.born).filter(Boolean);
     return [Math.min(...b), Math.max(...b)];
   }, [data]);
-  const lens = useMemo(() => data ? LENSES.find((l) => l.id === lensId).make(data, night) : { fn: null, key: [] }, [data, lensId, night]);
+  const sorts = useMemo(() => data ? makeSorts(data) : null, [data]);
+  const S = sorts?.find((x) => x.id === sortId) ?? sorts?.[0];
+  const lens = useMemo(() => S?.color ? S.color(night) : null, [S, night]);
+  useCss();
+  const sortRef = useRef(null);
+  sortRef.current = S;
   useEffect(() => {
     if (!data) return;
     const was = prev.current;
@@ -2360,7 +2638,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
     if (!hot.length) return;
     const t = hot.sort((a2, b2) => (b2.node.timestamp ?? 0) - (a2.node.timestamp ?? 0))[0];
     setPulse({ t, n: hot.length });
-    atlas.current?.setGlow(t.gid);
+    atlas.current?.setGlow(sortRef.current?.hubOf(t) ?? t.gid);
     const a = setTimeout(() => atlas.current?.setGlow(null), 1600), b = setTimeout(() => setPulse(null), 5e3);
     return () => {
       clearTimeout(a);
@@ -2382,35 +2660,41 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
   const lit = useMemo(() => {
     if (!data) return null;
     let xs = data.tracks;
-    if (areas.size) xs = xs.filter((t) => areas.has(t.gid));
+    if (areas.size) xs = xs.filter((t) => areas.has(S.of(t)));
+    if (wedges.size) xs = xs.filter((t) => wedges.has(t.gid));
     if (since && delta) {
       const s = new Set(delta.ids);
       xs = xs.filter((t) => s.has(t.id));
     }
     if (replay) xs = xs.filter((t) => t.born <= replay.t);
     return xs.length === data.tracks.length && !replay ? null : xs.map((t) => t.id);
-  }, [data, areas, since, delta, replay?.t]);
-  const setView = (v) => {
+  }, [data, S, areas, wedges, since, delta, replay?.t]);
+  const setSort = (id) => {
     setSel(null);
-    setViewState(v);
-    setLensId(v === "time" ? "kind" : "area");
+    setAreas(/* @__PURE__ */ new Set());
+    setWedges(/* @__PURE__ */ new Set());
+    setSortId(id);
   };
-  const toggleArea = (id) => setAreas((s) => {
-    const n = new Set(s);
+  const flip = (set, id) => {
+    const n = new Set(set);
     n.has(id) ? n.delete(id) : n.add(id);
     return n;
-  });
+  };
+  const toggleArea = (id) => setAreas((s) => flip(s, id));
   const pick = (id) => setSel(atlas.current?.graph.byId.get(id) ?? null);
   const onSelect = useRef(null), onHold = useRef(null);
   onSelect.current = (n) => {
     if (!n || n.level === 0) {
       setSel(null);
-      if (n) setAreas(/* @__PURE__ */ new Set());
+      if (n) {
+        setAreas(/* @__PURE__ */ new Set());
+        setWedges(/* @__PURE__ */ new Set());
+      }
       atlas.current?.fitAll(600);
     } else if (n.level === 4) setSel(n);
     else if (n.level === 1) {
       setSel(null);
-      toggleArea(n.feel);
+      S.hubSort === S.id ? toggleArea(n.feel) : setWedges((w) => flip(w, n.feel));
       atlas.current?.focus(n.id);
     } else {
       setSel(null);
@@ -2440,7 +2724,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
   const at = (k) => (el) => {
     chrome.current[k] = el;
   };
-  const top = jsxs("div", { key: "t", style: { position: "absolute", right: 14, top: 10, display: "flex", gap: 10, zIndex: 4 }, children: [
+  const top = jsxs("div", { key: "t", style: { position: "absolute", right: sel && !narrow ? 428 : 14, top: 10, display: "flex", gap: 10, zIndex: 4 }, children: [
     jsx("button", { "aria-label": "Refresh", title: "Refresh", onClick: () => {
       setSel(null);
       q.refetch();
@@ -2453,67 +2737,28 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
   else if (q.error || !data) body = jsx(EmptyState, { key: "e", title: "Memory Atlas can't reach its backend", description: `Add "${ID}" to plugins.enabled in config.yaml and restart the gateway. (${q.error?.message ?? "no data"})` });
   else if (!data.tracks.length) body = jsx(EmptyState, { key: "e", title: "Nothing learned yet", description: "Skills the agent makes or uses, and the memories it keeps, appear here." });
   else {
-    const N = data.tracks.length, shown = lit ? lit.length : N, V = VIEWS.find((v) => v.id === view);
+    const N = data.tracks.length, shown = lit ? lit.length : N;
     const peekText = peek && (peek.n.t.node.description || (peek.n.t.node.kind === "memory" ? peek.n.t.node.label : ""));
-    const wheel2 = `conic-gradient(${data.groups.map((G) => hue(G)).concat(hue(data.groups[0])).join(",")})`;
+    const wheel2 = `conic-gradient(${S.groups.map((G) => hue(G)).concat(hue(S.groups[0])).join(",")})`;
     body = [
-      jsx(Atlas, { key: "a", data, view, mode, lens: lens.fn, lit, selected: sel, onSelect, onHold, atlasRef: atlas, settled, chrome }),
-      // header: brand + count, then the areas (the filter), then what is happening now (since / pulse)
-      jsxs("div", { key: "l", ref: at("legend"), style: { position: "absolute", left: 14, top: 10, right: sel && !narrow ? 424 : 14, zIndex: 2, pointerEvents: "none" }, children: [
-        jsxs("div", { style: { display: "flex", alignItems: "center", gap: 7, height: 32, marginRight: sel && !narrow ? 0 : 130 }, children: [
+      jsx(Atlas, { key: "a", data, sort: S, mode, lens, lit, selected: sel, onSelect, onHold, atlasRef: atlas, settled, chrome }),
+      // header: brand + count, and what is happening now (the live pulse)
+      jsxs("div", { key: "l", ref: at("legend"), style: { position: "absolute", left: 14, top: 10, right: sel && !narrow ? 428 : 14, zIndex: 2, pointerEvents: "none" }, children: [
+        jsxs("div", { style: { display: "flex", alignItems: "center", gap: 7, height: 32, marginRight: 130 }, children: [
           jsx("span", { style: { flex: "none", width: 11, height: 11, borderRadius: 11, background: wheel2 } }),
           jsx("b", { style: { font: `13px ${F.brand}`, letterSpacing: ".02em", textTransform: "uppercase" }, children: "Memory Atlas" }),
           jsx("small", { "data-testid": "count", style: { font: `11px ${F.mono}`, color: th.mute }, children: shown === N ? N : `${shown} of ${N}` })
         ] }),
-        jsx("div", {
-          style: { display: "flex", flexWrap: narrow ? "nowrap" : "wrap", gap: 4, marginTop: 6, pointerEvents: "auto", ...narrow ? { overflowX: "auto", scrollbarWidth: "none", margin: "6px -14px 0", padding: "0 14px 6px", ...T.fade } : {} },
-          children: data.groups.map((G) => {
-            const picked = areas.has(G.id);
-            return jsxs("button", {
-              key: G.id,
-              "data-area": G.id,
-              title: G.ask,
-              "aria-pressed": picked,
-              onClick: () => {
-                setSel(null);
-                toggleArea(G.id);
-                const next = new Set(areas);
-                picked ? next.delete(G.id) : next.add(G.id);
-                const A = atlas.current;
-                if (!A) return;
-                next.size ? A.flyToIds(data.tracks.filter((t) => next.has(t.gid)).map((t) => t.id), 700) : A.fitAll(600);
-              },
-              // like Sound Atlas, a chip flies the map to what it picks
-              style: picked ? { ...T.ctl, background: hue(G), borderColor: hue(G), color: "#0d1112" } : T.ctl,
-              children: [
-                jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: picked ? "#0d1112" : hue(G) } }),
-                G.name,
-                jsx("small", { style: picked ? { ...T.count, color: "#0d1112", opacity: 0.75 } : T.count, children: G.count })
-              ]
-            });
-          })
-        }),
-        delta || pulse ? jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6, pointerEvents: "auto" }, children: [
-          delta ? jsxs("button", {
-            "data-testid": "since",
-            "aria-pressed": since,
-            onClick: () => {
-              setSince((v) => !v);
-              if (!since) atlas.current?.flyToIds(delta.ids, 700);
-            },
-            style: T.on(since),
-            children: ["\u2726 Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} new \xB7 ${delta.used.length} used` })]
-          }) : null,
-          pulse ? jsxs("div", { "data-testid": "pulse", role: "status", style: { ...T.ctl, cursor: "default" }, children: [
-            jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: hue(data.org.byId[pulse.t.gid] ?? data.groups[0]), boxShadow: `0 0 0 3px ${th.line2}` } }),
-            jsx("small", { style: T.count, children: "just used" }),
-            `${pulse.t.title}${pulse.n > 1 ? ` +${pulse.n - 1}` : ""}`
-          ] }) : null
-        ] }) : null
+        pulse ? jsx("div", { style: { display: "flex", marginTop: 6 }, children: jsxs("div", { "data-testid": "pulse", role: "status", style: { ...T.ctl, cursor: "default" }, children: [
+          jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: hue(S.groups.find((G) => G.id === S.of(pulse.t)) ?? S.groups[0]), boxShadow: `0 0 0 3px ${th.line2}` } }),
+          jsx("small", { style: T.count, children: "just used" }),
+          `${pulse.t.title}${pulse.n > 1 ? ` +${pulse.n - 1}` : ""}`
+        ] }) }) : null
       ] }),
-      // the rail: view (moves dots) | colour (recolours in place) | watch it learn, one 28 px row like Sound Atlas's
-      sel && narrow ? null : jsxs("div", { key: "b", ref: at("bar"), style: { position: "absolute", left: 10, right: sel ? 424 : 10, bottom: 10, display: "flex", flexDirection: "column", gap: 8, zIndex: 2 }, children: [
-        lens.key.length ? jsx("div", { "data-testid": "lens-key", style: { display: "flex", gap: 12, flexWrap: "wrap", padding: "0 4px", font: `11px ${F.mono}`, color: th.mute }, children: lens.key.map(([k, c]) => jsxs("span", { key: k, style: { display: "flex", alignItems: "center", gap: 5 }, children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: c ?? th.line2 } }), k] })) }) : null,
+      // the rail, docked like Sound Atlas's: Sort, then the chips it names, then the pins (since, watch it learn).
+      // One row on a wide window; on a phone the pill and pins are row 1 and the chips row 2, as in the reference.
+      // The pill sits outside the scrolling chips so its menu (which opens above it) is never clipped.
+      sel && narrow ? null : jsxs("div", { key: "b", ref: at("bar"), style: { position: "absolute", left: 10, right: sel ? 428 : 10, bottom: 10, display: "flex", flexDirection: "column", gap: 6, zIndex: 2 }, children: [
         replay ? jsxs("div", { "data-testid": "replay", style: { display: "flex", alignItems: "center", gap: 8 }, children: [
           jsx("button", { "aria-label": replay.playing ? "Pause" : "Play", style: { ...T.ctl, width: 28, padding: 0, justifyContent: "center" }, onClick: () => setReplay((r) => ({ ...r, playing: !r.playing })), children: replay.playing ? "\u275A\u275A" : "\u25B6" }),
           jsx("input", {
@@ -2529,18 +2774,58 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
           jsx("span", { style: { font: `11px ${F.mono}`, color: th.off, minWidth: 92, fontVariantNumeric: "tabular-nums" }, children: fmtDate(replay.t) }),
           jsx("button", { "aria-label": "Stop replay", style: { ...T.ctl, width: 28, padding: 0, justifyContent: "center" }, onClick: () => setReplay(null), children: svgI(ICON.close) })
         ] }) : null,
-        jsxs("div", { style: { display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: "0 -10px", padding: "0 10px", ...T.fade }, children: [
-          jsx("span", { title: V.hint, style: { ...T.key, marginRight: 2 }, children: "View" }),
-          ...VIEWS.map((v) => jsx("button", { key: v.id, "data-view": v.id, title: v.hint, "aria-pressed": view === v.id, onClick: () => setView(v.id), style: T.on(view === v.id), children: v.name })),
-          jsx("span", { style: T.sep }),
-          jsx("span", { style: { ...T.key, marginRight: 2 }, children: "Colour" }),
-          ...LENSES.map((l) => jsx("button", { key: l.id, "data-lens": l.id, "aria-pressed": lensId === l.id, onClick: () => setLensId(l.id), style: T.on(lensId === l.id), children: l.name })),
-          replay ? null : jsx("span", { style: T.sep }),
-          replay ? null : jsx("button", { "aria-label": "Watch it learn", onClick: () => {
-            setSel(null);
-            setReplay({ t: span[0], playing: true });
-          }, style: T.ctl, children: "\u25B6 Watch it learn" })
-        ] })
+        ...(() => {
+          const chips = S.groups.map((G) => {
+            const picked = areas.has(G.id);
+            const onClick = () => {
+              setSel(null);
+              toggleArea(G.id);
+              const next = new Set(areas);
+              picked ? next.delete(G.id) : next.add(G.id);
+              const A = atlas.current;
+              if (!A) return;
+              next.size ? A.flyToIds([...S.hubSort === S.id ? [...next].map((id) => "f:" + id) : [], ...data.tracks.filter((t) => next.has(S.of(t))).map((t) => t.id)], 700) : A.fitAll(600);
+            };
+            return jsxs("button", {
+              key: G.id,
+              "data-area": G.id,
+              title: G.ask,
+              "aria-pressed": picked,
+              onClick,
+              style: picked ? { ...T.ctl, background: hue(G), borderColor: hue(G), color: "#0d1112" } : T.ctl,
+              children: [
+                jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: picked ? "#0d1112" : hue(G) } }),
+                G.name,
+                jsx("small", { style: picked ? { ...T.count, color: "#0d1112", opacity: 0.75 } : T.count, children: G.count })
+              ]
+            });
+          });
+          const pins = [
+            delta ? jsxs("button", {
+              key: "pin-since",
+              "data-testid": "since",
+              title: "Since you last looked",
+              "aria-pressed": since,
+              onClick: () => {
+                setSince((v) => !v);
+                if (!since) atlas.current?.flyToIds(delta.ids, 700);
+              },
+              style: T.on(since),
+              children: [narrow ? "\u2726 Since" : "\u2726 Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} \xB7 ${delta.used.length} used` })]
+            }) : null,
+            replay ? null : jsx("button", { key: "pin-watch", "aria-label": "Watch it learn", onClick: () => {
+              setSel(null);
+              setReplay({ t: span[0], playing: true });
+            }, style: T.ctl, children: narrow ? "\u25B6 Learn" : "\u25B6 Watch it learn" })
+          ].filter(Boolean);
+          const pill = jsx(SortPill, { key: "sort", sorts, S, night, onPick: setSort });
+          const scroll = (key, kids) => jsx("div", { key, style: { flex: 1, minWidth: 0, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: "0 -10px 0 0", padding: "0 10px 0 0", ...T.fade }, children: kids });
+          if (!narrow) return [jsxs("div", { key: "row", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, jsx("span", { key: "s0", style: T.sep }), scroll("chips", [...chips, pins.length ? jsx("span", { key: "s1", style: T.sep }) : null, ...pins])] })];
+          return [
+            jsxs("div", { key: "r1", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, jsx("span", { key: "sp", style: { flex: 1 } }), ...pins] }),
+            jsx("div", { key: "r2", style: { display: "flex", margin: "0 -10px", padding: "0 10px" }, children: scroll("chips", chips) })
+          ];
+        })()
       ] }),
       peek ? jsxs("div", { key: "h", "data-testid": "peek", style: {
         position: "absolute",
@@ -2562,7 +2847,8 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
       sel ? jsx(Card, { key: "c", node: sel, data, graph: q.data, onPick: pick, th, mode, narrow, cardRef: at("card") }) : null
     ];
   }
-  return jsxs("div", { ref: box, "data-testid": "memory-atlas", style: { position: "relative", height, minHeight: 0, overflow: "hidden", background: th.bg, color: th.ink, colorScheme: mode, font: `13px ${F.sans}` }, children: [body, top].flat() });
+  const vars = { "--ink": th.ink, "--mute": th.mute, "--line2": th.line2, ...SORT_VARS[mode] };
+  return jsxs("div", { ref: box, "data-testid": "memory-atlas", className: "ma-root", style: { ...vars, position: "relative", height, minHeight: 0, overflow: "hidden", background: th.bg, color: th.ink, colorScheme: mode, font: `13px ${F.sans}` }, children: [body, top].flat() });
 }
 function Popup() {
   const open = useOpen();
@@ -2629,9 +2915,7 @@ var plugin_default = {
 };
 export {
   AtlasView,
-  LENSES,
   Popup,
-  VIEWS,
   plugin_default as default,
   setOpen
 };
