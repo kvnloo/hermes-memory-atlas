@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/plugin.js --bundle --format=esm --target=es2022 --external:@hermes/plugin-sdk --external:react --external:react/jsx-runtime --outfile=desktop/plugin.js --legal-comments=inline",
+    "build": "esbuild src/plugin.js --bundle --format=esm --target=es2022 --external:@hermes/plugin-sdk --external:react --external:react/jsx-runtime --loader:.woff2=dataurl --outfile=desktop/plugin.js --legal-comments=inline",
     "test": "node --test test/",
-    "preview": "esbuild preview/main.js --bundle --format=esm --alias:@hermes/plugin-sdk=./preview/sdk-stub.js --define:process.env.NODE_ENV='\"production\"' --outfile=preview/dist/main.js && cp preview/index.html preview/dist/",
+    "preview": "esbuild preview/main.js --bundle --format=esm --alias:@hermes/plugin-sdk=./preview/sdk-stub.js --define:process.env.NODE_ENV='\"production\"' --loader:.woff2=dataurl --outfile=preview/dist/main.js && cp preview/index.html preview/dist/",
     "test:browser": "npm run -s preview && node test/page.browser.mjs",
     "test:desktop": "scripts/desktop-e2e.sh"
   },

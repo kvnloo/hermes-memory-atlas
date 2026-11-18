@@ -151,7 +151,9 @@ void main() {
 // dancing frame clears instead of filling ~3.5M device px twice before the first dot. Perf climb round 2 (Boat UHD 620,
 // 8 reps): dance 1% low 66.7 -> 33.4 ms, 0.1% low 83.3 -> 50 ms, 35 -> 56 fps, same pixels. ?c=nocssbg restores the fills.
 const CSSBG = !new URLSearchParams(globalThis.location?.search ?? "").get("c")?.split(",").includes("nocssbg");
-export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false }) {
+export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false, stroke = 1, famLabelS = 0.42, declutter = false }) {
+  // host hooks (Memory Atlas): stroke scales every tree/link/ring width; famLabelS is the zoom at which family names appear;
+  // declutter slides a feel name outward until it clears the names already drawn and keeps it inside the free map
   // Two layers: `layer` caches the static atlas (bands, edges, dots, nodes, labels) and is only
   // redrawn when the camera, data or an animation changes it; playback then costs one blit plus
   // the beat ring and pills per frame.
@@ -620,7 +622,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
     for (const n of g.byId.values()) {
       if (n.level === 0 || n.level === 4) continue;
       const p = n.parent, a = Math.min(n.al ?? 1, p.al ?? 1) * fo; if (a < 0.02) continue;
-      ctx.globalAlpha = a * (p.level === 0 ? 0.28 : 0.6); ctx.strokeStyle = colN(n); ctx.lineWidth = (a > 0.5 && lit ? 2 : 1.2) / Math.max(s, 0.35);
+      ctx.globalAlpha = a * (p.level === 0 ? 0.28 : 0.6); ctx.strokeStyle = colN(n); ctx.lineWidth = stroke * (a > 0.5 && lit ? 2 : 1.2) / Math.max(s, 0.35);
       ctx.beginPath();
       if (p.level === 0) { ctx.moveTo(0, 0); ctx.lineTo(X(n), Y(n)); }
       else { const rm = (Math.hypot(X(p), Y(p)) + Math.hypot(X(n), Y(n))) / 2; ctx.moveTo(X(p), Y(p)); ctx.bezierCurveTo(Math.cos(p.va) * rm, Math.sin(p.va) * rm, Math.cos(n.va) * rm, Math.sin(n.va) * rm, X(n), Y(n)); }
@@ -636,7 +638,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
         const x1 = poses && m.px != null ? m.px : X(m), y1 = poses && m.py != null ? m.py : Y(m), bx = (x0 + x1) * 0.22, by = (y0 + y1) * 0.22; // control point pulled to the hub
         // de Casteljau split at linkK draws the arc in from the source.
         const k = linkK, ax = x0 + (bx - x0) * k, ay = y0 + (by - y0) * k, cx2 = bx + (x1 - bx) * k, cy2 = by + (y1 - by) * k;
-        ctx.globalAlpha = (0.25 + 0.6 * w) * fo * (1 - 0.6 * danceK); ctx.strokeStyle = (lens && lens(m.t)) || colN(m); ctx.lineWidth = (1 + 1.6 * w) / Math.max(s, 0.35);
+        ctx.globalAlpha = (0.25 + 0.6 * w) * fo * (1 - 0.6 * danceK); ctx.strokeStyle = (lens && lens(m.t)) || colN(m); ctx.lineWidth = stroke * (1 + 1.6 * w) / Math.max(s, 0.35);
         ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(ax, ay, ax + (cx2 - ax) * k, ay + (cy2 - ay) * k); ctx.stroke();
       }
     }
@@ -693,21 +695,21 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
       ctx.globalAlpha = a;
       if (n.level === 0) { ctx.fillStyle = P.ink; ctx.beginPath(); ctx.arc(0, 0, 7 / Math.max(s, 0.6), 0, TAU); ctx.fill(); continue; }
       const r = (n.level === 1 ? 26 : n.level === 2 ? 11 : 7.5) / Math.min(k, 1.6) * Math.min(1, 0.55 + s);
-      ctx.fillStyle = P.bg; ctx.strokeStyle = c; ctx.lineWidth = (sel ? 3 : 1.8) / Math.min(k, 1.6);
+      ctx.fillStyle = P.bg; ctx.strokeStyle = c; ctx.lineWidth = stroke * (sel ? 3 : 1.8) / Math.min(k, 1.6);
       ctx.beginPath();
       if (n.level === 2) ctx.roundRect(x - r, y - r, r * 2, r * 2, r * 0.55); else ctx.arc(x, y, r, 0, TAU);
       ctx.fill(); ctx.stroke();
       if (n.level === 1) { ctx.globalAlpha = a * 0.22; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, TAU); ctx.fill(); }
     }
     // Labels in screen space at a constant size.
-    tags.length = 0; const away = [];
+    tags.length = 0; const away = [], hubs = [], fr = declutter && R();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1;
     const sx = (n) => cx + (X(n) - cam.x) * s, sy = (n) => cy + (Y(n) - cam.y) * s;
     ctx.lineJoin = "round"; ctx.textBaseline = "middle";
     for (const n of g.byId.values()) {
       if (n.level === 0 || n.level === 4) continue;
       const a = (n.al ?? 1) * clamp(gr4(n.level) * 1.2 - 0.2, 0, 1) * fo;
-      const minS = [0, 0, 0.42, 0.95][n.level], fade = clamp((s - minS) / (minS * 0.35 + 0.05), 0, 1);
+      const minS = [0, 0, famLabelS, 0.95][n.level], fade = clamp((s - minS) / (minS * 0.35 + 0.05), 0, 1);
       // feel names are the legend (M3): they hold through the dance and, off-screen, pin to the nearest edge as a compass tag
       const k = n.level === 1 ? Math.max(lblK, 0.9) : lblK;
       if (a * fade * k < 0.05) continue;
@@ -715,7 +717,23 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
       if (x < -120 || x > W + 120 || y < -40 || y > H + 40) { if (n.level === 1 && s >= 1.2) away.push(n); continue; }
       ctx.globalAlpha = a * fade * k;
       const ux = Math.cos(n.va), uy = Math.sin(n.va);
-      if (n.level === 1) { ctx.font = "13px 'Archivo Black', sans-serif"; text(n.name.toUpperCase(), x + ux * 38 * Math.min(1, 0.55 + s), y + uy * 30 * Math.min(1, 0.55 + s), ux, col(n.feel), P.bg, n); }
+      if (n.level === 1) {
+        ctx.font = "13px 'Archivo Black', sans-serif";
+        const str = n.name.toUpperCase(); let lx = x + ux * 38 * Math.min(1, 0.55 + s), ly = y + uy * 30 * Math.min(1, 0.55 + s);
+        if (fr && (ly < fr.y + 10 || ly > fr.y + fr.h - 10)) continue; // a name under the chips or the rail reads as clutter
+        if (fr) {
+          const w = ctx.measureText(str).width, al = Math.abs(ux) < 0.3 ? 0.5 : ux > 0 ? 0 : 1;
+          let box;
+          for (let i = 0; i < 16; i++) {
+            const l = clamp(lx - w * al, fr.x + 6, fr.x + fr.w - w - 6); lx = l + w * al;
+            box = { l: l - 4, r: l + w + 4, t: ly - 9, b: ly + 9 };
+            if (!hubs.some((h) => box.l < h.r && box.r > h.l && box.t < h.b && box.b > h.t)) break;
+            lx += ux * 8; ly += uy * 8 + (Math.abs(uy) < 0.3 ? 9 * Math.sign(uy || 1) : 0);
+          }
+          hubs.push(box);
+        }
+        text(str, lx, ly, ux, col(n.feel), P.bg, n);
+      }
       else if (n.level === 2) { ctx.font = "600 12px 'Instrument Sans', sans-serif"; text(n.name, x + ux * 18, y + uy * 18, ux, P.ink, P.bg); }
       else { ctx.font = "11px 'IBM Plex Mono', monospace"; text(n.name, x + ux * 14, y + uy * 14, ux, P.mute, P.bg); }
     }
@@ -724,11 +742,13 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
     if (away.length) {
       const r = R(), mx = r.x + r.w / 2, my = r.y + r.h / 2, near = new Map();
       for (const L of g.leaves) { const d = (X(L) - cam.x) ** 2 + (Y(L) - cam.y) ** 2, b = near.get(L.feel); if (!b || d < b.d) near.set(L.feel, { L, d }); }
-      ctx.font = "10px 'Archivo Black', sans-serif"; const put = [];
+      ctx.font = "10px 'Archivo Black', sans-serif"; const put = [], fl = fr && g.byId.get(focusId);
+      if (fl?.level === 4) put.push({ x: sx(fl), y: sy(fl) - 17, w: 170 }); // declutter: the focused title's pill wins its spot
       for (const n of away.map((n) => ({ n, b: near.get(n.feel) })).filter((o) => o.b).sort((a, b) => a.b.d - b.b.d)) {
         const qx = sx(n.b.L), qy = sy(n.b.L); if (qx > r.x && qx < r.x + r.w && qy > r.y && qy < r.y + r.h) continue; // it is on screen already
         const dx = qx - mx, dy = qy - my, k = Math.min((r.w / 2 - 44) / Math.abs(dx || 1e-6), (r.h / 2 - 14) / Math.abs(dy || 1e-6));
-        const px = mx + dx * k, py = my + dy * k, lab = (dx < 0 ? "‹ " : "") + n.n.name.toUpperCase() + (dx >= 0 ? " ›" : ""), w2 = ctx.measureText(lab).width / 2 + 6;
+        const lab = (dx < 0 ? "‹ " : "") + n.n.name.toUpperCase() + (dx >= 0 ? " ›" : ""), w2 = ctx.measureText(lab).width / 2 + 6, py = my + dy * k;
+        const px = clamp(mx + dx * k, r.x + w2 + 4, r.x + r.w - w2 - 4); // a long name stays whole inside the free map
         if (put.some((o) => Math.abs(o.x - px) < o.w + w2 && Math.abs(o.y - py) < 18)) continue;
         put.push({ x: px, y: py, w: w2 }); ctx.globalAlpha = 0.8; text(lab, px, py, 0, col(n.n.feel), P.bg, n.n);
       }
@@ -844,7 +864,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
     for (const n of pills) {
       const x = sx(n), y = sy(n), rg = R(); if (x < -20 || x > W + 20 || y < rg.y || y > rg.y + rg.h) continue; // stay in the free region, off the chips and sheet
       const label = n.t.title.length > 30 ? n.t.title.slice(0, 29) + "…" : n.t.title, w = ctx.measureText(label).width + 16, h = 22;
-      let bx = x + 10, by = y - h - 6; if (bx + w > W - 6) bx = x - w - 10; if (by < rg.y + 4) by = y + 8;
+      let bx = x + 10, by = y - h - 6; if (bx + w > W - 6) bx = x - w - 10; if (by < rg.y + 4) by = y + 8; bx = clamp(bx, rg.x + 6, rg.x + rg.w - w - 6); // flipped left, a long title still stays whole
       if (placed.some((p) => bx < p.x + p.w && bx + w > p.x && by < p.y + p.h && by + h > p.y)) continue;
       placed.push({ x: bx, y: by, w, h });
       ctx.globalAlpha = Math.max(0.35, n.al ?? 1) * lblK; ctx.fillStyle = P.panel; ctx.strokeStyle = colN(n); ctx.lineWidth = 1;

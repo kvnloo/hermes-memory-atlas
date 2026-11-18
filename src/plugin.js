@@ -9,6 +9,11 @@ import { Button, Codicon, Dialog, DialogContent, DialogTitle, EmptyState, GlyphS
 import { createAtlas } from "../vendor/sound-atlas/atlas.js";
 import { toAtlas, originOf } from "./memory-org.js";
 import { PROOF } from "./taxonomy.js";
+import archivo from "../assets/fonts/ArchivoBlack-Regular.woff2";
+import sans4 from "../assets/fonts/InstrumentSans-Regular.woff2";
+import sans7 from "../assets/fonts/InstrumentSans-Bold.woff2";
+import serif from "../assets/fonts/InstrumentSerif-Italic.woff2";
+import mono from "../assets/fonts/IBMPlexMono-Regular.woff2";
 
 const ID = "memory-atlas";
 let rest = null; // ctx.rest, bound in register()
@@ -19,11 +24,45 @@ const subs = new Set();
 export const setOpen = (v) => { isOpen = typeof v === "function" ? v(isOpen) : v; subs.forEach((f) => f()); };
 const useOpen = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => isOpen);
 
-// The Sound Atlas web app's own colours (atlas.js pal()); dark unless the user flips it.
+// The Sound Atlas web app's tokens (style.css :root): line = --line, line2 = --line2 (controls, sheet), ctl = chip
+// fill, icon = round icon-button fill, sheet = --panel2. Dark unless the user flips it; the light pair is ours.
 const THEMES = {
-  dark: { bg: "#0d1112", ink: "#ece8df", mute: "#8f8a80", line: "#2a3033", panel: "rgba(16,21,22,.86)" },
-  light: { bg: "#f4f2ed", ink: "#1b1a17", mute: "#8a857a", line: "#dedad1", panel: "rgba(250,249,246,.9)" },
+  dark: { bg: "#0d1112", ink: "#ece8df", off: "#cfcac0", mute: "#8f8a80", line: "#252c2e", line2: "#343c3e", ctl: "rgba(22,28,29,.94)", icon: "rgba(13,17,18,.62)", sheet: "#151a1b", sh: 0.35 },
+  light: { bg: "#f4f2ed", ink: "#1b1a17", off: "#3a3833", mute: "#8a857a", line: "#e2ded5", line2: "#d3cec3", ctl: "rgba(251,250,247,.94)", icon: "rgba(244,242,237,.72)", sheet: "#fbfaf7", sh: 0.1 },
 };
+// Sound Atlas's faces (OFL, assets/fonts, Latin subset), under the exact names atlas.js draws its canvas labels with
+const F = { sans: "'Instrument Sans', system-ui, sans-serif", mono: "'IBM Plex Mono', ui-monospace, monospace", brand: "'Archivo Black', sans-serif", serif: "'Instrument Serif', Georgia, serif" };
+let fontsP = null;
+const loadFonts = () => (fontsP ??= typeof FontFace === "undefined" ? Promise.resolve() : Promise.all([
+  ["Archivo Black", archivo, {}], ["Instrument Sans", sans4, { weight: "400" }], ["Instrument Sans", sans7, { weight: "600 700" }],
+  ["Instrument Serif", serif, { style: "italic" }], ["IBM Plex Mono", mono, {}],
+].map(([f, u, d]) => new FontFace(f, `url(${u})`, d).load().then((x) => document.fonts.add(x)).catch(() => null))));
+// one control language, from the reference rail: 28 px, radius 9, line2 border, filled, 600 12px Instrument Sans
+const tokens = (th) => {
+  const ctl = { boxSizing: "border-box", height: 28, flex: "none", display: "inline-flex", alignItems: "center", gap: 5, padding: "0 9px", borderRadius: 9, lineHeight: 1,
+    border: `1px solid ${th.line2}`, background: th.ctl, boxShadow: `0 2px 8px rgba(0,0,0,${th.sh})`, font: `600 12px ${F.sans}`, color: th.off, cursor: "pointer", whiteSpace: "nowrap" };
+  return {
+    ctl, on: (b) => (b ? { ...ctl, background: th.ink, borderColor: th.ink, color: th.bg } : ctl),
+    icon: { boxSizing: "border-box", width: 32, height: 32, padding: 0, display: "grid", placeItems: "center", borderRadius: 16, background: th.icon, border: `1px solid ${th.line}`, color: th.mute, cursor: "pointer" },
+    key: { flex: "none", font: `9px ${F.mono}`, letterSpacing: ".1em", textTransform: "uppercase", color: th.mute },
+    count: { font: `9px ${F.mono}`, color: th.mute },
+    sep: { flex: "none", width: 1, alignSelf: "stretch", margin: "7px 2px", background: th.line2 },
+    meta: { font: `11px/1.5 ${F.mono}`, color: th.mute },
+    fade: { maskImage: "linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 24px), transparent)", WebkitMaskImage: "linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 24px), transparent)" },
+    sheet: { boxSizing: "border-box", borderRadius: 20, background: th.sheet, border: `1px solid ${th.line2}`, boxShadow: `0 -18px 50px rgba(0,0,0,${th.sh + 0.1})` },
+  };
+};
+const svgI = (d) => jsx("svg", { viewBox: "0 0 20 20", width: 16, height: 16, "aria-hidden": true, children: jsx("path", { d, fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" }) });
+const ICON = {
+  refresh: "M15.5 7.5A6 6 0 1 0 16 11M16 3.5v4h-4", close: "M5 5l10 10M15 5L5 15",
+  sun: "M10 6.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM10 2v1.5M10 16.5V18M2 10h1.5M16.5 10H18M4.3 4.3l1.1 1.1M14.6 14.6l1.1 1.1M4.3 15.7l1.1-1.1M14.6 5.4l1.1-1.1",
+  moon: "M16 12.5A6.5 6.5 0 0 1 7.5 4a6.5 6.5 0 1 0 8.5 8.5z",
+};
+// Skill bodies are markdown: headings become small caps lines, emphasis marks go, the rest stays as written.
+const mdLines = (txt, th) => txt.replace(/^---\n[\s\S]*?\n---\n*/, "").slice(0, 4000).split("\n").map((l, i) => {
+  const h = l.match(/^#{1,6}\s+(.*)/), t = (h ? h[1] : l).replace(/\*\*|__|`/g, "");
+  return h ? jsx("div", { key: i, style: { font: `600 12px ${F.sans}`, color: th.ink, margin: "10px 0 2px" }, children: t }) : jsx("div", { key: i, style: { minHeight: "0.7em" }, children: t });
+});
 const THEME_KEY = "memory-atlas.theme", SEEN_KEY = "memory-atlas.seen";
 const fmtDate = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "undated");
 const narrowQ = () => globalThis.matchMedia?.("(max-width: 600px)").matches ?? false;
@@ -55,15 +94,25 @@ export const LENSES = [
 ];
 
 // Time view: centre the hub and leave room for the wedge names outside the rim (they read sideways, so width needs more).
+// (the free region already excludes the legend, bottom bar and card, so the hub sits in what is left)
 const fitTime = (A, ms) => { const r = A.region, h = A.graph.byId.get("f:" + A.graph.root.children[0]?.feel), R = h ? Math.hypot(h.x, h.y) : A.graph.R4;
-  const T = 104, B = 74, s = Math.max(0.05, Math.min((r.w / 2 - 78) / R, ((r.h - T - B) / 2 - 22) / R)); // T, B: legend and bottom bar
-  A.flyCam({ x: 0, y: -(T - B) / 2 / s, s }, ms); };
-function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasRef, settled }) {
+  A.flyCam({ x: 0, y: 0, s: Math.max(0.05, Math.min((r.w / 2 - 78) / R, (r.h / 2 - 22) / R)) }, ms); };
+// The free map: the canvas less the chrome drawn over it (legend above, rail below, card at the side or bottom).
+const freeRegion = (canvas, chrome) => {
+  const c = canvas.getBoundingClientRect(), rect = (k) => chrome.current[k]?.getBoundingClientRect(), L = rect("legend"), B = rect("bar"), K = rect("card"), phone = chrome.current.narrow;
+  const top = L ? L.bottom - c.top + 8 : 0, bot = K && phone ? K.top - c.top - 8 : B ? B.top - c.top - 8 : c.height, right = K && !phone ? K.left - c.left - 8 : c.width;
+  return { x: 0, y: top, w: Math.max(80, right), h: Math.max(80, bot - top) };
+};
+function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasRef, settled, chrome }) {
   const canvas = useRef(null), rings = useRef(null), fitted = useRef(null);
   useEffect(() => {
-    const A = createAtlas({ canvas: canvas.current, onTap: (n) => onSelect.current(n ?? null), onHold: (...a) => onHold.current(...a) });
+    // our 400-dot graph sits on the renderer's smallest world (R4 floor), so it is drawn at ~2x Sound Atlas's zoom:
+    // thinner strokes bring its lines back to the reference's hairlines, family names wait until you zoom in
+    const A = createAtlas({ canvas: canvas.current, region: () => freeRegion(canvas.current, chrome), stroke: 0.55, famLabelS: 0.62, declutter: true,
+      onTap: (n) => onSelect.current(n ?? null), onHold: (...a) => onHold.current(...a) });
     atlasRef.current = A;
     canvas.current.__atlas = A; // handle for the browser test
+    loadFonts().then(() => atlasRef.current?.setTheme(chrome.current.mode)); // the canvas caches its labels: redraw once the faces are in
     return () => { atlasRef.current = null; };
   }, []);
   useEffect(() => { atlasRef.current?.setTheme(mode); }, [mode]);
@@ -76,8 +125,9 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
   useEffect(() => {
     const A = atlasRef.current; if (!A) return;
     if (selected?.level === 4) {
-      const rel = data.related(selected.id);
-      A.setLinks(selected.id, rel.map((id) => ({ id, w: 1 })));
+      const rel = data.related(selected.id), me = selected.t, byId = A.graph.byId;
+      // strongest to its own family, then its wedge, faintest across the wheel
+      A.setLinks(selected.id, rel.map((id) => { const t = byId.get(id)?.t; return { id, w: !t ? 0.35 : t.gid === me.gid && t.a[1] === me.a[1] ? 1 : t.gid === me.gid ? 0.6 : 0.35 }; }));
       A.setLit([selected.id, ...rel]);
       A.focus(selected.id);
     } else { A.setLinks(null); A.setLit(lit); }
@@ -93,7 +143,7 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
       if (!o || k === key) return; key = k;
       const c = THEMES[mode].mute;
       svg.innerHTML = R.map(({ r, label }) => `<circle cx="${o.x}" cy="${o.y}" r="${r * s}" fill="none" stroke="${c}" stroke-opacity=".28" stroke-dasharray="2 5"/>` +
-        `<text x="${o.x}" y="${o.y - r * s - 4}" fill="${c}" font-size="10" text-anchor="middle" opacity=".8">${label}</text>`).join("");
+        `<text x="${o.x}" y="${o.y - r * s - 4}" fill="${c}" font-size="10" font-family="IBM Plex Mono, monospace" text-anchor="middle" opacity=".8">${label}</text>`).join("");
     };
     tick();
     return () => { cancelAnimationFrame(raf); if (rings.current) rings.current.innerHTML = ""; };
@@ -104,29 +154,31 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
   ];
 }
 
-function Card({ node, data, graph, onPick, th, mode, narrow }) {
+function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
   const n = node.t.node, mem = n.kind === "memory";
   const card = mem ? (graph.memory ?? []).find((m) => m.title === n.label && (m.timestamp ?? null) === (n.timestamp ?? null)) ?? (graph.memory ?? []).find((m) => m.title === n.label) : null;
   const detail = useQuery({ queryKey: [ID, "node", n.id], queryFn: () => rest(`/node?id=${encodeURIComponent(n.id)}`), enabled: !mem, staleTime: 60_000 });
   const rel = data.related(n.id);
   const byId = new Map(data.tracks.map((t) => [t.id, t]));
   const G = data.org.byId[node.t.gid];
-  const muted = { color: th.mute, fontSize: 12 };
-  const place = narrow ? { left: 8, right: 8, bottom: 8, height: "46%" } : { right: 12, top: 44, bottom: 12, width: 320 };
-  return jsxs("div", { "data-testid": "card", style: { position: "absolute", ...place, zIndex: 3, overflow: "auto", padding: 14, borderRadius: 10,
-    background: th.panel, border: `1px solid ${th.line}`, backdropFilter: "blur(8px)" }, children: [
-    jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
-      jsx("span", { style: { flex: "none", width: 10, height: 10, borderRadius: mem ? 2 : 10, transform: mem ? "rotate(45deg)" : "", background: mode === "light" ? G?.color : G?.night } }),
-      jsx("strong", { style: { fontSize: 15, wordBreak: "break-word" }, children: n.label }), n.pinned ? jsx("span", { title: "pinned", children: "📌" }) : null,
-      PROOF.test(n.id) ? jsx("span", { title: "a proof skill (receipts, gates, qualification)", style: { ...muted, border: `1px solid ${th.line}`, borderRadius: 99, padding: "0 6px" }, children: "proven" }) : null] }),
-    jsx("div", { style: muted, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null, node.t.origin, mem ? null : `${n.useCount ?? 0} uses`].filter(Boolean).join(" · ") }),
-    jsx("div", { style: muted, children: mem ? `saved ${fmtDate(n.timestamp)}` : `learned ${fmtDate(n.createdAt ?? n.timestamp)} · last active ${fmtDate(n.timestamp)}` }),
-    n.description ? jsx("div", { style: { fontSize: 13, margin: "10px 0 0", lineHeight: 1.4 }, children: n.description }) : null,
-    jsx("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12, lineHeight: 1.45, margin: "12px 0", maxHeight: 340, overflow: "auto", fontFamily: "inherit", color: mem ? "inherit" : th.mute },
-      children: mem ? card?.body ?? n.label : detail.isLoading ? "loading…" : detail.data?.content ? detail.data.content.replace(/^---\n[\s\S]*?\n---\n*/, "").slice(0, 4000) : "(no preview: enable the plugin's backend)" }),
-    rel.length ? jsx("div", { style: { ...muted, margin: "8px 0 4px" }, children: `Linked (${rel.length})` }) : null,
-    ...rel.slice(0, 40).map((id) => jsx("button", { key: id, onClick: () => onPick(id), style: { display: "block", width: "100%", textAlign: "left", background: "none", border: 0, padding: "3px 0", color: "inherit", cursor: "pointer", fontSize: 12 },
-      children: `${byId.get(id)?.node.kind === "memory" ? "◆" : "●"} ${byId.get(id)?.title ?? id}` })),
+  const T = tokens(th), hue = (g) => (mode === "light" ? g?.color : g?.night);
+  const place = narrow ? { left: 8, right: 8, bottom: 8, height: "46%" } : { right: 10, top: 10, bottom: 10, width: 400 };
+  const body = mem ? card?.body ?? n.label : detail.isLoading ? "loading…" : detail.data?.content ?? "(no preview: enable the plugin's backend)";
+  return jsxs("div", { ref: cardRef, "data-testid": "card", style: { position: "absolute", ...place, ...T.sheet, zIndex: 3, overflow: "auto", padding: "16px 18px", font: `13px/1.45 ${F.sans}` }, children: [
+    jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, paddingRight: 36 }, children: [
+      jsx("span", { style: { flex: "none", width: 9, height: 9, borderRadius: mem ? 2 : 9, transform: mem ? "rotate(45deg)" : "", background: hue(G) } }),
+      jsx("span", { style: T.key, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null].filter(Boolean).join(" · ") }),
+      n.pinned ? jsx("span", { title: "pinned", style: T.key, children: "· pinned" }) : null,
+      PROOF.test(n.id) ? jsx("span", { title: "a proof skill (receipts, gates, qualification)", style: { ...T.key, color: hue({ color: "#1f8a5b", night: "#4fd69a" }), border: `1px solid ${th.line2}`, borderRadius: 9, padding: "3px 7px" }, children: "proven" }) : null] }),
+    jsx("strong", { style: { display: "block", margin: "8px 0 6px", font: `italic 400 24px/1.1 ${F.serif}`, color: th.ink, wordBreak: "break-word" }, children: n.label }),
+    jsx("div", { style: T.meta, children: [node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} uses`].filter(Boolean).join(" · ") }),
+    mem ? null : jsx("div", { style: T.meta, children: `learned ${fmtDate(n.createdAt ?? n.timestamp)} · last active ${fmtDate(n.timestamp)}` }),
+    n.description ? jsx("div", { style: { margin: "12px 0 0", color: th.ink }, children: n.description }) : null,
+    jsx("div", { style: { margin: "12px 0", paddingTop: 10, borderTop: `1px solid ${th.line}`, fontSize: 12, color: mem ? th.ink : th.off, maxHeight: 340, overflow: "auto", overflowWrap: "anywhere" }, children: mdLines(body, th) }),
+    rel.length ? jsx("div", { style: { ...T.key, margin: "4px 0 6px" }, children: `Linked · ${rel.length}` }) : null,
+    ...rel.slice(0, 40).map((id) => { const t = byId.get(id), g = data.org.byId[t?.gid];
+      return jsxs("button", { key: id, onClick: () => onPick(id), style: { display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", background: "none", border: 0, borderTop: `1px solid ${th.line}`, padding: "7px 0", color: th.off, cursor: "pointer", font: `13px ${F.sans}` },
+        children: [jsx("span", { style: { flex: "none", width: 7, height: 7, borderRadius: t?.node.kind === "memory" ? 1.5 : 7, transform: t?.node.kind === "memory" ? "rotate(45deg)" : "", background: hue(g) } }), t?.title ?? id] }); }),
   ] });
 }
 
@@ -210,12 +262,14 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
     else if (phase === "cancel") { peeked.current = null; setPeek(null); }
   };
 
-  const pill = { display: "flex", alignItems: "center", gap: 5, fontSize: 11, padding: "2px 8px", borderRadius: 99, border: `1px solid ${th.line}`, background: "none", color: "inherit", cursor: "pointer", whiteSpace: "nowrap" };
-  const on = (b) => (b ? { ...pill, background: th.ink, color: th.bg, borderColor: th.ink } : pill);
-  const top = jsxs("div", { key: "t", style: { position: "absolute", right: 10, top: 8, display: "flex", gap: 6, zIndex: 4 }, children: [
-    jsx("button", { "aria-label": "Refresh", title: "Refresh", onClick: () => { setSel(null); q.refetch(); }, style: pill, children: "↻" }),
-    jsx("button", { "aria-label": `Switch to ${mode === "dark" ? "light" : "dark"} map`, onClick: () => setMode(mode === "dark" ? "light" : "dark"), style: pill, children: mode === "dark" ? "☀" : "☾" }),
-    jsx("button", { "aria-label": "Close Memory Atlas", onClick: onClose, style: { ...pill, fontSize: 13 }, children: "✕" }),
+  const T = tokens(th), hue = (G) => (mode === "light" ? G.color : G.night);
+  // the free map is what the chrome leaves: atlas.js reads these rects for its camera, fits and edge tags
+  const chrome = useRef({}); chrome.current.narrow = narrow; chrome.current.mode = mode;
+  const at = (k) => (el) => { chrome.current[k] = el; };
+  const top = jsxs("div", { key: "t", style: { position: "absolute", right: 14, top: 10, display: "flex", gap: 10, zIndex: 4 }, children: [
+    jsx("button", { "aria-label": "Refresh", title: "Refresh", onClick: () => { setSel(null); q.refetch(); }, style: T.icon, children: svgI(ICON.refresh) }),
+    jsx("button", { "aria-label": `Switch to ${mode === "dark" ? "light" : "dark"} map`, title: `${mode === "dark" ? "Light" : "Dark"} map`, onClick: () => setMode(mode === "dark" ? "light" : "dark"), style: T.icon, children: svgI(mode === "dark" ? ICON.sun : ICON.moon) }),
+    jsx("button", { "aria-label": "Close Memory Atlas", title: "Close (Esc)", onClick: onClose, style: T.icon, children: svgI(ICON.close) }),
   ] });
   let body;
   if (q.isLoading && !q.data) body = jsx("div", { key: "s", style: { display: "grid", placeItems: "center", height: "100%" }, children: jsx(GlyphSpinner, {}) });
@@ -224,51 +278,59 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
   else {
     const N = data.tracks.length, shown = lit ? lit.length : N, V = VIEWS.find((v) => v.id === view);
     const peekText = peek && (peek.n.t.node.description || (peek.n.t.node.kind === "memory" ? peek.n.t.node.label : ""));
+    const wheel = `conic-gradient(${data.groups.map((G) => hue(G)).concat(hue(data.groups[0])).join(",")})`;
     body = [
-      jsx(Atlas, { key: "a", data, view, mode, lens: lens.fn, lit, selected: sel, onSelect, onHold, atlasRef: atlas, settled }),
-      jsxs("div", { key: "l", style: { position: "absolute", left: 14, top: 10, right: 110, maxWidth: 560, pointerEvents: "none", zIndex: 2 }, children: [
-        jsxs("div", { style: { fontWeight: 600, fontSize: 14 }, children: ["Memory Atlas ", jsx("span", { "data-testid": "count", style: { color: th.mute, fontWeight: 400 }, children: shown === N ? N : `${shown} of ${N}` })] }),
-        jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8, pointerEvents: "auto" }, children: data.groups.map((G) => jsxs("button", {
-          key: G.id, "data-area": G.id, title: G.ask, "aria-pressed": areas.has(G.id), onClick: () => { setSel(null); toggleArea(G.id); },
-          style: { ...pill, opacity: areas.size && !areas.has(G.id) ? 0.45 : 1, borderColor: areas.has(G.id) ? (night ? G.night : G.color) : th.line },
-          children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: mode === "light" ? G.color : G.night } }), `${G.name} ${G.count}`] })) }),
-        delta ? jsx("button", { "data-testid": "since", onClick: () => { setSince((v) => !v); if (!since) atlas.current?.flyToIds(delta.ids, 700); },
-          style: { ...on(since), marginTop: 8, pointerEvents: "auto", fontSize: 12 },
-          children: `✦ Since you last looked: +${delta.fresh.length} new · ${delta.used.length} used` }) : null,
-        pulse ? jsx("div", { "data-testid": "pulse", style: { ...pill, cursor: "default", marginTop: 6, width: "fit-content", background: th.panel },
-          children: `● just used: ${pulse.t.title}${pulse.n > 1 ? ` (+${pulse.n - 1})` : ""}` }) : null,
+      jsx(Atlas, { key: "a", data, view, mode, lens: lens.fn, lit, selected: sel, onSelect, onHold, atlasRef: atlas, settled, chrome }),
+      // header: brand + count, then the areas (the filter), then what is happening now (since / pulse)
+      jsxs("div", { key: "l", ref: at("legend"), style: { position: "absolute", left: 14, top: 10, right: sel && !narrow ? 424 : 14, zIndex: 2, pointerEvents: "none" }, children: [
+        jsxs("div", { style: { display: "flex", alignItems: "center", gap: 7, height: 32, marginRight: sel && !narrow ? 0 : 130 }, children: [
+          jsx("span", { style: { flex: "none", width: 11, height: 11, borderRadius: 11, background: wheel } }),
+          jsx("b", { style: { font: `13px ${F.brand}`, letterSpacing: ".02em", textTransform: "uppercase" }, children: "Memory Atlas" }),
+          jsx("small", { "data-testid": "count", style: { font: `11px ${F.mono}`, color: th.mute }, children: shown === N ? N : `${shown} of ${N}` })] }),
+        jsx("div", { style: { display: "flex", flexWrap: narrow ? "nowrap" : "wrap", gap: 4, marginTop: 6, pointerEvents: "auto", ...(narrow ? { overflowX: "auto", scrollbarWidth: "none", margin: "6px -14px 0", padding: "0 14px 6px", ...T.fade } : {}) },
+          children: data.groups.map((G) => { const picked = areas.has(G.id);
+            return jsxs("button", { key: G.id, "data-area": G.id, title: G.ask, "aria-pressed": picked, onClick: () => { setSel(null); toggleArea(G.id); const next = new Set(areas); picked ? next.delete(G.id) : next.add(G.id); const A = atlas.current; if (!A) return; next.size ? A.flyToIds(data.tracks.filter((t) => next.has(t.gid)).map((t) => t.id), 700) : A.fitAll(600); }, // like Sound Atlas, a chip flies the map to what it picks
+              style: picked ? { ...T.ctl, background: hue(G), borderColor: hue(G), color: "#0d1112" } : T.ctl,
+              children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: picked ? "#0d1112" : hue(G) } }), G.name,
+                jsx("small", { style: picked ? { ...T.count, color: "#0d1112", opacity: 0.75 } : T.count, children: G.count })] }); }) }),
+        delta || pulse ? jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6, pointerEvents: "auto" }, children: [
+          delta ? jsxs("button", { "data-testid": "since", "aria-pressed": since, onClick: () => { setSince((v) => !v); if (!since) atlas.current?.flyToIds(delta.ids, 700); }, style: T.on(since),
+            children: ["✦ Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} new · ${delta.used.length} used` })] }) : null,
+          pulse ? jsxs("div", { "data-testid": "pulse", role: "status", style: { ...T.ctl, cursor: "default" }, children: [
+            jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: hue(data.org.byId[pulse.t.gid] ?? data.groups[0]), boxShadow: `0 0 0 3px ${th.line2}` } }),
+            jsx("small", { style: T.count, children: "just used" }), `${pulse.t.title}${pulse.n > 1 ? ` +${pulse.n - 1}` : ""}`] }) : null] }) : null,
       ] }),
-      // bottom bar: view (moves dots), colour (recolours in place), watch it learn
-      sel && narrow ? null : jsxs("div", { key: "b", style: { position: "absolute", left: 12, right: sel ? 344 : 12, bottom: 12, display: "flex", flexDirection: "column", gap: 6, zIndex: 2 }, children: [
-        lens.key.length ? jsx("div", { "data-testid": "lens-key", style: { display: "flex", gap: 10, flexWrap: "wrap", fontSize: 11, color: th.mute }, children: lens.key.map(([k, c]) =>
-          jsxs("span", { key: k, style: { display: "flex", alignItems: "center", gap: 4 }, children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: c ?? th.line } }), k] })) }) : null,
-        jsx("div", { style: { fontSize: 11, color: th.mute }, children: V.hint }),
+      // the rail: view (moves dots) | colour (recolours in place) | watch it learn, one 28 px row like Sound Atlas's
+      sel && narrow ? null : jsxs("div", { key: "b", ref: at("bar"), style: { position: "absolute", left: 10, right: sel ? 424 : 10, bottom: 10, display: "flex", flexDirection: "column", gap: 8, zIndex: 2 }, children: [
+        lens.key.length ? jsx("div", { "data-testid": "lens-key", style: { display: "flex", gap: 12, flexWrap: "wrap", padding: "0 4px", font: `11px ${F.mono}`, color: th.mute }, children: lens.key.map(([k, c]) =>
+          jsxs("span", { key: k, style: { display: "flex", alignItems: "center", gap: 5 }, children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: c ?? th.line2 } }), k] })) }) : null,
         replay ? jsxs("div", { "data-testid": "replay", style: { display: "flex", alignItems: "center", gap: 8 }, children: [
-          jsx("button", { "aria-label": replay.playing ? "Pause" : "Play", style: pill, onClick: () => setReplay((r) => ({ ...r, playing: !r.playing })), children: replay.playing ? "❚❚" : "▶" }),
+          jsx("button", { "aria-label": replay.playing ? "Pause" : "Play", style: { ...T.ctl, width: 28, padding: 0, justifyContent: "center" }, onClick: () => setReplay((r) => ({ ...r, playing: !r.playing })), children: replay.playing ? "❚❚" : "▶" }),
           jsx("input", { type: "range", "aria-label": "Timeline", min: span[0], max: span[1], step: 3600, value: Math.round(replay.t), style: { flex: 1, minWidth: 80, accentColor: th.ink },
             onChange: (e) => setReplay({ t: +e.target.value, playing: false }) }),
-          jsx("span", { style: { fontSize: 12, minWidth: 92, fontVariantNumeric: "tabular-nums" }, children: fmtDate(replay.t) }),
-          jsx("button", { "aria-label": "Stop replay", style: pill, onClick: () => setReplay(null), children: "✕" }),
+          jsx("span", { style: { font: `11px ${F.mono}`, color: th.off, minWidth: 92, fontVariantNumeric: "tabular-nums" }, children: fmtDate(replay.t) }),
+          jsx("button", { "aria-label": "Stop replay", style: { ...T.ctl, width: 28, padding: 0, justifyContent: "center" }, onClick: () => setReplay(null), children: svgI(ICON.close) }),
         ] }) : null,
-        jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", paddingBottom: 2 }, children: [
-          jsx("span", { style: { fontSize: 11, color: th.mute }, children: "View" }),
-          ...VIEWS.map((v) => jsx("button", { key: v.id, "data-view": v.id, "aria-pressed": view === v.id, onClick: () => setView(v.id), style: on(view === v.id), children: v.name })),
-          jsx("span", { style: { fontSize: 11, color: th.mute, marginLeft: 6 }, children: "Colour" }),
-          ...LENSES.map((l) => jsx("button", { key: l.id, "data-lens": l.id, "aria-pressed": lensId === l.id, onClick: () => setLensId(l.id), style: on(lensId === l.id), children: l.name })),
-          replay ? null : jsx("button", { "aria-label": "Watch it learn", onClick: () => { setSel(null); setReplay({ t: span[0], playing: true }); }, style: { ...pill, marginLeft: 6 }, children: "▶ Watch it learn" }),
+        jsxs("div", { style: { display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: "0 -10px", padding: "0 10px", ...T.fade }, children: [
+          jsx("span", { title: V.hint, style: { ...T.key, marginRight: 2 }, children: "View" }),
+          ...VIEWS.map((v) => jsx("button", { key: v.id, "data-view": v.id, title: v.hint, "aria-pressed": view === v.id, onClick: () => setView(v.id), style: T.on(view === v.id), children: v.name })),
+          jsx("span", { style: T.sep }), jsx("span", { style: { ...T.key, marginRight: 2 }, children: "Colour" }),
+          ...LENSES.map((l) => jsx("button", { key: l.id, "data-lens": l.id, "aria-pressed": lensId === l.id, onClick: () => setLensId(l.id), style: T.on(lensId === l.id), children: l.name })),
+          replay ? null : jsx("span", { style: T.sep }),
+          replay ? null : jsx("button", { "aria-label": "Watch it learn", onClick: () => { setSel(null); setReplay({ t: span[0], playing: true }); }, style: T.ctl, children: "▶ Watch it learn" }),
         ] }),
       ] }),
-      peek ? jsxs("div", { key: "h", "data-testid": "peek", style: { position: "absolute", left: Math.max(8, Math.min(peek.x - 130, peek.w - 268)), top: Math.max(8, peek.y - 190), width: 260, padding: 10, borderRadius: 10,
-        background: th.panel, border: `1px solid ${th.line}`, backdropFilter: "blur(8px)", pointerEvents: "none", zIndex: 5 }, children: [
-        jsx("strong", { style: { fontSize: 13 }, children: peek.n.t.title }),
-        jsx("div", { style: { fontSize: 11, color: th.mute }, children: [data.org.byId[peek.n.t.gid]?.name, peek.n.t.a[1], peek.n.t.origin].join(" · ") }),
-        peekText ? jsx("div", { style: { fontSize: 12, marginTop: 6, lineHeight: 1.35 }, children: peekText.slice(0, 220) }) : null,
-        jsx("div", { style: { fontSize: 10, color: th.mute, marginTop: 6 }, children: "let go to open" }),
+      peek ? jsxs("div", { key: "h", "data-testid": "peek", style: { position: "absolute", left: Math.max(8, Math.min(peek.x - 140, peek.w - 288)), top: Math.max(8, peek.y - 200), width: 280, padding: "12px 14px",
+        ...T.sheet, borderRadius: 14, pointerEvents: "none", zIndex: 5, font: `12px/1.4 ${F.sans}` }, children: [
+        jsx("div", { style: T.key, children: [data.org.byId[peek.n.t.gid]?.name, peek.n.t.a[1], peek.n.t.origin].filter(Boolean).join(" · ") }),
+        jsx("strong", { style: { display: "block", margin: "4px 0", font: `italic 400 18px/1.1 ${F.serif}`, color: th.ink }, children: peek.n.t.title }),
+        peekText ? jsx("div", { style: { color: th.off }, children: peekText.slice(0, 220) }) : null,
+        jsx("div", { style: { ...T.key, marginTop: 8 }, children: "let go to open" }),
       ] }) : null,
-      sel ? jsx(Card, { key: "c", node: sel, data, graph: q.data, onPick: pick, th, mode, narrow }) : null,
+      sel ? jsx(Card, { key: "c", node: sel, data, graph: q.data, onPick: pick, th, mode, narrow, cardRef: at("card") }) : null,
     ];
   }
-  return jsxs("div", { ref: box, "data-testid": "memory-atlas", style: { position: "relative", height, minHeight: 0, overflow: "hidden", background: th.bg, color: th.ink, colorScheme: mode }, children: [body, top].flat() });
+  return jsxs("div", { ref: box, "data-testid": "memory-atlas", style: { position: "relative", height, minHeight: 0, overflow: "hidden", background: th.bg, color: th.ink, colorScheme: mode, font: `13px ${F.sans}` }, children: [body, top].flat() });
 }
 
 // Opens like the star map: a popup over the app, not a page. It is the host's own Dialog (SDK), so the scrim,

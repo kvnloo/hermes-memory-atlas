@@ -35,7 +35,8 @@ ok(fill && fill.height > box.height * 0.9 && fill.width > box.width * 0.9, `map 
 // fitted to the settled card: full-res canvas and the map spans most of it, on first open and on reopen
 const fitted = () => p.evaluate(() => { const c = document.querySelector("[data-testid=memory-atlas] canvas"), A = c.__atlas;
   const xs = [...A.graph.byId.values()].filter((n) => n.level === 4).map((n) => A.screenOf(n.id).x);
-  return { buf: c.width === Math.round(c.clientWidth * devicePixelRatio), span: (Math.max(...xs) - Math.min(...xs)) / c.clientHeight }; });
+  const g = A.region; // the free map between the header and the rail
+  return { buf: c.width === Math.round(c.clientWidth * devicePixelRatio), span: (Math.max(...xs) - Math.min(...xs)) / Math.min(g.w, g.h) }; });
 let f0 = await fitted(); ok(f0.buf && f0.span > 0.8, `map fitted on open ${JSON.stringify(f0)}`);
 const bg = await p.locator("[data-testid=memory-atlas]").evaluate((e) => getComputedStyle(e).backgroundColor);
 ok(bg === "rgb(13, 17, 18)", `dark by default on a light host (${bg})`);
@@ -144,12 +145,13 @@ async function magic(p, tag) {
     await shot(p, "since"); await since.click(); await p.waitForTimeout(300);
   }
   // the legend is the filter: one wedge stays lit, the rest dims where it is (nothing moves)
-  const before = await A((A) => A.graph.leaves.map((n) => [n.x, n.y]));
+  const before = await A((A) => A.graph.leaves.map((n) => [n.x, n.y])), s0 = await A((A) => A.cam.s);
   const chip = p.locator("[data-area=craft]"), want = +(await chip.textContent()).match(/\d+$/)[0];
   await chip.click(); await p.waitForTimeout(700);
   ok((await count()) === `${want} of ${total}` && (await dimmed()) === total - want, `${tag}: Craft filter -> ${await count()}, ${await dimmed()} dimmed`);
   const after = await A((A) => A.graph.leaves.map((n) => [n.x, n.y]));
   ok(JSON.stringify(before) === JSON.stringify(after), `${tag}: filtering dims in place, no dot moves`);
+  const s1 = await A((A) => A.cam.s); ok(s1 > s0 * 1.15, `${tag}: a chip flies the map to its area (zoom ${s0.toFixed(2)} -> ${s1.toFixed(2)})`);
   await shot(p, `${tag}-filter`);
   await chip.click(); await p.waitForTimeout(300);
   // the map is the filter too: tap a wedge's hub
