@@ -722,7 +722,8 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
       if (n.level === 1) {
         ctx.font = "13px 'Archivo Black', sans-serif";
         const str = n.name.toUpperCase(); let lx = x + ux * (12 + 26 * node) * Math.min(1, 0.55 + s), ly = y + uy * (4 + 26 * node) * Math.min(1, 0.55 + s);
-        if (fr && (ly < fr.y + 10 || ly > fr.y + fr.h - 10)) continue; // a name under the chips or the rail reads as clutter
+        // a name under the chips or the rail reads as clutter: try the hub's inner side first, so a legend name is never lost
+        if (fr && (ly < fr.y + 10 || ly > fr.y + fr.h - 10)) { lx = 2 * x - lx; const iy = 2 * y - ly; ly = clamp(iy, fr.y + 12, fr.y + fr.h - 12); if (Math.abs(ly - iy) > 40) continue; }
         if (fr) {
           const w = ctx.measureText(str).width, al = Math.abs(ux) < 0.3 ? 0.5 : ux > 0 ? 0 : 1;
           let box;
@@ -932,7 +933,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
     get region() { return R(); }, setBackdrop,
     get loupe() { return loupe && { ...loupeAt(), m: loupe.m, id: loupe.n?.id ?? null, cross: loupe.w }; },
     // Is this node's dot at least m px inside the free region, on screen right now?
-    screenOf(id) { const n = g.byId.get(id); if (!n) return null; const { cx, cy } = centre(); return { x: cx + (n.vx - cam.x) * cam.s, y: cy + (n.vy - cam.y) * cam.s }; },
+    screenOf(id) { const n = g.byId.get(id); if (!n) return null; const { cx, cy } = centre(); return { x: cx + ((n.vx ?? n.x) - cam.x) * cam.s, y: cy + ((n.vy ?? n.y) - cam.y) * cam.s }; }, // a node refiled since the last frame has no vx yet
     inView(id, m = 0) { const p = this.screenOf(id), r = R(); return !!p && p.x >= r.x + m && p.x <= r.x + r.w - m && p.y >= r.y + m && p.y <= r.y + r.h - m; },
     get focusId() { return focusId; }, set focusId(v) { focusId = v; kick(); },
   };

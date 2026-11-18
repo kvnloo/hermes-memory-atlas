@@ -172,17 +172,20 @@ async function magic(p, tag) {
   // Sort (Sound Atlas's Sort pill): one choice refiles every dot, recolours it by the sort's meaning and re-words the chips
   const sortTo = async (id) => { await p.getByTestId("sort").click(); await p.waitForTimeout(350); await p.locator(`.ma-menu [data-sort=${id}]`).click(); await p.waitForTimeout(1600); };
   const name = await p.getByTestId("sort-name").evaluate((b) => ({ text: b.textContent, hues: new Set([...b.children].map((c) => getComputedStyle(c).color)).size }));
-  ok(name.text === "Purpose" && name.hues >= 5, `${tag}: the pill spells Purpose in the wheel's hues (${JSON.stringify(name)})`);
+  ok(name.text === "Purposes" && name.hues === 8, `${tag}: the pill spells Purposes, one letter per wedge in its hue (${JSON.stringify(name)})`);
   await p.getByTestId("sort").click(); await p.waitForTimeout(400);
   const menu = await p.evaluate(() => { const m = document.querySelector(".ma-menu"), on = m?.querySelector("button.on"), r = m?.getBoundingClientRect(), pill = document.querySelector("[data-testid=sort]").getBoundingClientRect();
     return { rows: m?.querySelectorAll("[data-sort]").length, on: on?.dataset.sort, filled: on?.classList.contains("inked"), above: r && r.bottom <= pill.top + 1, opacity: m && getComputedStyle(m).opacity }; });
-  ok(menu.rows === 5 && menu.on === "purpose" && menu.filled && menu.above && +menu.opacity > 0.9, `${tag}: the menu opens above the pill, the chosen row already filled (${JSON.stringify(menu)})`);
+  ok(menu.rows === 4 && menu.on === "purpose" && menu.filled && menu.above && +menu.opacity > 0.9, `${tag}: the menu opens above the pill, the chosen row already filled (${JSON.stringify(menu)})`);
   if (tag === "desktop") await shot(p, `${tag}-sort-menu`);
   await p.getByTestId("sort").click(); await p.waitForTimeout(400);
   ok(!(await p.locator(".ma-menu").count()), `${tag}: tapping the pill again folds the menu`);
   const pos = async () => A((A) => Object.fromEntries(A.graph.leaves.map((n) => [n.id, [Math.round(n.x), Math.round(n.y)]])));
   const p0 = await pos();
-  for (const [id, want] of [["use", "never"], ["origin", "agent"], ["proof", "proven"]]) {
+  if (tag === "desktop") { await sortTo("time"); await A((A) => A.fitAll(0)); await p.waitForTimeout(500);
+    const named = await A((A) => [...new Set(A.tags.filter((g) => g.id.startsWith("f:")).map((g) => g.id))]), why = await A((A) => JSON.stringify({ hub: A.screenOf("f:connect"), region: A.region, s: A.cam.s }));
+    ok(named.length === 8, `${tag}: under Time every purpose hub keeps its name (${named.join(" ")}) ${named.length === 8 ? "" : why}`); await sortTo("purpose"); }
+  for (const [id, want] of [["use", "never"], ["origin", "agent"]]) {
     await sortTo(id);
     const chips = await p.evaluate(() => [...document.querySelectorAll("[data-area]")].map((b) => [b.dataset.area, +b.textContent.match(/\d+$/)[0]]));
     const p1 = await pos(), moved = Object.keys(p1).filter((k) => String(p1[k]) !== String(p0[k])).length;
@@ -190,14 +193,26 @@ async function magic(p, tag) {
       `${tag}: Sort ${id} re-words the chips (${chips.map(([k, n]) => k + " " + n).join(", ")}) and refiles ${moved} of ${total} dots`);
     if (tag === "desktop" || id === "use") await shot(p, `${tag}-sort-${id}`);
   }
-  const pc = p.locator("[data-area=proven]"), pn = +(await pc.textContent()).match(/\d+$/)[0];
+  // the card's dot is the dot's colour in this sort (Origin), not its purpose hue
+  { const id = await A((A) => A.graph.leaves.find((n) => n.t.node.kind !== "memory" && A.inView(n.id, 40)).id); await tap(id); await p.waitForTimeout(700);
+    const cd = await p.evaluate(() => getComputedStyle(document.querySelector("[data-testid=card] span")).backgroundColor);
+    const chipC = await p.evaluate(() => [...document.querySelectorAll("[data-area] span")].map((s) => getComputedStyle(s).backgroundColor));
+    ok(chipC.includes(cd), `${tag}: the card's dot wears the dot's Origin colour (${cd} in ${[...new Set(chipC)].join(" ")})`);
+    // a chip tap closes the card; tap it again to let the filter go
+    const c0 = p.locator("[data-area]").first(); await c0.click(); await p.waitForTimeout(300); await c0.click(); await A((A) => A.fitAll(0)); await p.waitForTimeout(400); }
+  // Proof is a pin (a name-suffix test says "a skill that proves things", not "proven"); it keeps across sorts
+  const pc = p.getByTestId("proof"), pn = +(await pc.textContent()).match(/\d+$/)[0];
   await pc.click(); await p.waitForTimeout(700);
-  ok((await count()) === `${pn} of ${total}`, `${tag}: a Proof chip filters to what carries receipts (${await count()})`);
+  ok((await count()) === `${pn} of ${total}` && /^✓ Proof/.test(await pc.textContent()), `${tag}: the Proof skills pin filters to the proving skills (${await count()})`);
   await pc.click(); await p.waitForTimeout(300);
+  if (tag === "desktop") { const pins = await p.evaluate(() => { const b = (s) => document.querySelector(s)?.getBoundingClientRect(), row = document.querySelector("[data-testid=sort]").parentElement.parentElement.getBoundingClientRect();
+      return ["[data-testid=proof]", "[aria-label='Watch it learn']"].map((s) => { const r = b(s); return !!r && r.right <= row.right + 1 && r.left >= row.left; }); });
+    ok(pins.every(Boolean), `${tag}: the pins sit outside the chip scroller, fully on screen (${pins})`); }
   if (tag === "desktop") { // hold the pill and slide: the menu opens under the finger, let go on a row to choose it
     const b = await p.getByTestId("sort").boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await p.waitForTimeout(600);
     const r = await p.locator(".ma-menu [data-sort=use]").boundingBox(); await p.mouse.move(r.x + 30, r.y + r.height / 2, { steps: 6 }); await p.waitForTimeout(200);
-    const hot = await p.locator(".ma-menu [data-sort=use]").getAttribute("class"); await p.mouse.up(); await p.waitForTimeout(1600);
+    const hot = await p.locator(".ma-menu [data-sort=use]").getAttribute("class"), ringOn = await p.locator(".ma-press.on").count(); await p.mouse.up(); await p.waitForTimeout(1600);
+    ok(ringOn, `${tag}: holding the pill locks the press ring`);
     ok(/hot/.test(hot) && /lit/.test(hot) && (await p.getByTestId("sort-name").textContent()) === "Use", `${tag}: hold-and-slide picks a sort on release (${hot})`);
   }
   // Time: the star map's axis as a sort
@@ -221,6 +236,8 @@ async function magic(p, tag) {
     await A((A) => A.flyCam({ ...A.cam, s: 0.9 }, 0)); await p.waitForTimeout(400);
     const xy = await p.evaluate((id) => { const c = document.querySelector("canvas"), s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; }, id);
     await p.mouse.move(xy.x, xy.y); await p.mouse.down(); await p.waitForTimeout(800);
+    const pr = await p.evaluate(() => { const r = document.querySelector(".ma-press"); return r && { on: r.classList.contains("on"), c: r.style.getPropertyValue("--c") }; });
+    ok(pr?.on && /^(#|rgb|hsl)/.test(pr.c), `${tag}: a held dot grows the press ring in its sort colour (${JSON.stringify(pr)})`);
     ok(await p.getByTestId("peek").count(), `${tag}: holding shows a reading card (${await p.getByTestId("peek").textContent().catch(() => "")})`);
     await shot(p, "hold"); await p.mouse.up(); await p.waitForTimeout(600);
     ok(await p.getByTestId("card").count(), `${tag}: letting go opens the full card`);
@@ -235,6 +252,12 @@ async function magic(p, tag) {
     await tap(leaf); await p.waitForTimeout(900);
     const cb = await p.getByTestId("card").boundingBox().catch(() => null);
     ok(cb && cb.width <= 390 && cb.y > 300, `${tag}: tapping a dot opens a bottom sheet (${JSON.stringify(cb)})`);
+    // the rail rides above the sheet (you can still sort and filter) and no map name hides behind it
+    await p.waitForTimeout(800);
+    const rail = await p.evaluate(() => { const s = document.querySelector("[data-testid=sort]").getBoundingClientRect(), k = document.querySelector("[data-testid=card]").getBoundingClientRect(), c = document.querySelector("[data-testid=memory-atlas] canvas"), cr = c.getBoundingClientRect();
+      const top = Math.min(...[...document.querySelectorAll("[data-area]")].map((b) => b.getBoundingClientRect().top), s.top) - cr.top;
+      return { above: s.bottom <= k.top, under: c.__atlas.tags.filter((g) => g.y > top - 6).map((g) => g.id) }; });
+    ok(rail.above && !rail.under.length, `${tag}: with a card open the rail sits above the sheet, no name behind it (${JSON.stringify(rail)})`);
     await shot(p, "phone-card");
   }
 }

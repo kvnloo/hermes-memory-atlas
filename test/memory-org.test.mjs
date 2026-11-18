@@ -96,7 +96,14 @@ test("real graph: >=95% filed, neighbour links >=1.5x a random order", { skip: !
 
 test("every sort files every dot once, and a dot sits in (and wears the colour of) the chip that filters it", () => {
   const data = toAtlas(graph), N = data.tracks.length, sorts = makeSorts(data);
-  assert.deepEqual(sorts.map((S) => S.id), ["purpose", "time", "use", "origin", "proof"]);
+  assert.deepEqual(sorts.map((S) => S.id), ["purpose", "time", "use", "origin"]); // Proof is a pin: a name-suffix test can't say "proven"
+  assert.equal(sorts[0].name.length, sorts[0].groups.length, "the Purpose pill has one letter per wedge, like Emotions");
+  // Use and Origin colour their dots by group; ring 2 (purpose) may only shade lightness, or an "Often" dot drifts to another use level's hue
+  for (const S of sorts.slice(2)) assert.ok(data.tracks.every((t) => S.org.path(t)[0][3][0] === 0), `${S.id}: ring-2 tints change lightness only, never hue`);
+  const wheel = new Set(data.groups.flatMap((G) => [G.night, G.color]));
+  for (const S of sorts.slice(1)) for (const G of S.groups) assert.ok(!wheel.has(G.night), `${S.id}: ${G.id} does not reuse a purpose hue (${G.night})`);
+  const timeHubs = Object.values(sorts[1].org.byId).map((G) => G.night);
+  assert.equal(new Set(timeHubs).size, 1, "under Time the purpose hubs go quiet, so recency owns the hue");
   for (const S of sorts) {
     assert.equal(S.groups.reduce((n, G) => n + G.count, 0), N, `${S.id}: chip counts add up to every dot`);
     assert.ok(S.groups.every((G) => G.count > 0 && /^#[0-9a-f]{6}$/.test(G.night) && /^#[0-9a-f]{6}$/.test(G.color)), `${S.id}: no empty chip, every chip has a day and night colour`);

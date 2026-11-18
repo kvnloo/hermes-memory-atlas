@@ -76,7 +76,8 @@ const fitTime = (A, ms) => { const r = A.region, h = A.graph.byId.get("f:" + A.g
 // The free map: the canvas less the chrome drawn over it (legend above, rail below, card at the side or bottom).
 const freeRegion = (canvas, chrome) => {
   const c = canvas.getBoundingClientRect(), rect = (k) => chrome.current[k]?.getBoundingClientRect(), L = rect("legend"), B = rect("bar"), K = rect("card"), phone = chrome.current.narrow;
-  const top = L ? L.bottom - c.top + 8 : 0, bot = K && phone ? K.top - c.top - 8 : B ? B.top - c.top - 8 : c.height, right = K && !phone ? K.left - c.left - 8 : c.width;
+  // on a phone the rail rides above the sheet, so the map ends at whichever is higher
+  const top = L ? L.bottom - c.top + 8 : 0, bot = Math.min(B ? B.top - c.top - 8 : c.height, K && phone ? K.top - c.top - 8 : c.height), right = K && !phone ? K.left - c.left - 8 : c.width;
   return { x: 0, y: top, w: Math.max(80, right), h: Math.max(80, bot - top) };
 };
 function Atlas({ data, sort, mode, lens, lit, onSelect, onHold, selected, atlasRef, settled, chrome }) {
@@ -131,7 +132,7 @@ function Atlas({ data, sort, mode, lens, lit, onSelect, onHold, selected, atlasR
   ];
 }
 
-function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
+function Card({ node, data, graph, onPick, th, mode, narrow, cardRef, S, lens }) {
   const n = node.t.node, mem = n.kind === "memory";
   const card = mem ? (graph.memory ?? []).find((m) => m.title === n.label && (m.timestamp ?? null) === (n.timestamp ?? null)) ?? (graph.memory ?? []).find((m) => m.title === n.label) : null;
   const detail = useQuery({ queryKey: [ID, "node", n.id], queryFn: () => rest(`/node?id=${encodeURIComponent(n.id)}`), enabled: !mem, staleTime: 60_000 });
@@ -139,23 +140,25 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
   const byId = new Map(data.tracks.map((t) => [t.id, t]));
   const G = data.org.byId[node.t.gid];
   const T = tokens(th), hue = (g) => (mode === "light" ? g?.color : g?.night);
+  // the card's dots wear the colour they have on the map in this sort (gold under Use), not always the purpose hue
+  const dotOf = (t) => (!t ? null : lens ? lens(t) : hue(S ? S.org.byId[S.of(t)] : data.org.byId[t.gid]));
   const place = narrow ? { left: 8, right: 8, bottom: 8, height: "46%" } : { right: 14, top: 10, bottom: 10, width: 400 };
   const body = mem ? card?.body ?? n.label : detail.isLoading ? "loading…" : detail.data?.content ?? "(no preview: enable the plugin's backend)";
   return jsxs("div", { ref: cardRef, "data-testid": "card", style: { position: "absolute", ...place, ...T.sheet, zIndex: 3, overflow: "auto", padding: "16px 18px", font: `13px/1.45 ${F.sans}` }, children: [
     jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
-      jsx("span", { style: { flex: "none", width: 9, height: 9, borderRadius: mem ? 2 : 9, transform: mem ? "rotate(45deg)" : "", background: hue(G) } }),
+      jsx("span", { style: { flex: "none", width: 9, height: 9, borderRadius: mem ? 2 : 9, transform: mem ? "rotate(45deg)" : "", background: dotOf(node.t) } }),
       jsx("span", { style: T.key, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null].filter(Boolean).join(" · ") }),
       n.pinned ? jsx("span", { title: "pinned", style: T.key, children: "· pinned" }) : null,
-      PROOF.test(n.id) ? jsx("span", { title: "a proof skill (receipts, gates, qualification)", style: { ...T.key, color: hue({ color: "#1f8a5b", night: "#4fd69a" }), border: `1px solid ${th.line2}`, borderRadius: 9, padding: "3px 7px" }, children: "proven" }) : null] }),
+      PROOF.test(n.id) ? jsx("span", { title: "a skill that proves things (reviews, gates, receipts, qualification)", style: { ...T.key, border: `1px solid ${th.line2}`, borderRadius: 9, padding: "3px 7px" }, children: "proof skill" }) : null] }),
     jsx("strong", { style: { display: "block", margin: "8px 0 6px", font: `italic 400 24px/1.1 ${F.serif}`, color: th.ink, wordBreak: "break-word" }, children: n.label }),
     jsx("div", { style: T.meta, children: [node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} uses`].filter(Boolean).join(" · ") }),
     mem ? null : jsx("div", { style: T.meta, children: `learned ${fmtDate(n.createdAt ?? n.timestamp)} · last active ${fmtDate(n.timestamp)}` }),
     n.description ? jsx("div", { style: { margin: "12px 0 0", color: th.ink }, children: n.description }) : null,
     jsx("div", { "data-testid": "card-body", style: { margin: "12px 0", paddingTop: 10, borderTop: `1px solid ${th.line}`, fontSize: 12, color: mem ? th.ink : th.off, maxHeight: 340, overflow: "auto", overflowWrap: "anywhere" }, children: mdLines(body, th) }),
     rel.length ? jsx("div", { style: { ...T.key, margin: "4px 0 6px" }, children: `Linked · ${rel.length}` }) : null,
-    ...rel.slice(0, 40).map((id) => { const t = byId.get(id), g = data.org.byId[t?.gid];
+    ...rel.slice(0, 40).map((id) => { const t = byId.get(id);
       return jsxs("button", { key: id, onClick: () => onPick(id), style: { display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", background: "none", border: 0, borderTop: `1px solid ${th.line}`, padding: "7px 0", color: th.off, cursor: "pointer", font: `13px ${F.sans}` },
-        children: [jsx("span", { style: { flex: "none", width: 7, height: 7, borderRadius: t?.node.kind === "memory" ? 1.5 : 7, transform: t?.node.kind === "memory" ? "rotate(45deg)" : "", background: hue(g) } }), t?.title ?? id] }); }),
+        children: [jsx("span", { style: { flex: "none", width: 7, height: 7, borderRadius: t?.node.kind === "memory" ? 1.5 : 7, transform: t?.node.kind === "memory" ? "rotate(45deg)" : "", background: dotOf(t) } }), t?.title ?? id] }); }),
   ] });
 }
 
@@ -165,7 +168,20 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
 // others as their colour key). Tap: the menu opens and stays. Hold and slide: it opens under the finger, each row lights
 // as you cross it, let go to choose. A chosen row's colour bleeds out of its coloured subtext and becomes its glass
 // fill; the menu folds once the fill has landed, then every dot glides to its new wedge.
-const HOLD = 420, SLOP = 8, AWAY = 24;
+const HOLD = 420, SLOP = 8, AWAY = 24, FORCE = 0.22;
+// Touch feel, from Sound Atlas's gestures.js. One haptic word per meaning, so a hand learns them: touch = a row
+// crossed (reversible), press = a hold fired, keep = a choice committed. The ring grows under a held finger
+// (arms at 110 ms, locks when the hold fires) in the colour of what is held. One element per page.
+const PAT = { touch: 12, press: 35, keep: [16, 60, 30] };
+const haptic = (k) => { try { globalThis.navigator?.vibrate?.(PAT[k]); } catch {} };
+let ringEl = null;
+const ring = () => ringEl ?? (ringEl = Object.assign(document.body.appendChild(document.createElement("div")), { className: "ma-press" }));
+const pressRing = {
+  arm(x, y, c) { const r = ring(); r.style.translate = `${x}px ${y}px`; if (c) r.style.setProperty("--c", c); r.classList.remove("on", "out"); void r.offsetWidth; r.classList.add("arm"); },
+  fire(c) { const r = ring(); if (c) r.style.setProperty("--c", c); r.classList.add("on"); },
+  move(x, y) { ring().style.translate = `${x}px ${y}px`; },
+  hide() { if (!ringEl) return; ringEl.classList.remove("arm", "on"); ringEl.classList.add("out"); },
+};
 const hsl = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2, d = M - m;
   const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0, H = !d ? 0 : M === r ? ((g - b) / d) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; return [Math.round(((H * 60) + 360) % 360), s, l]; };
 const lift = (h) => { const [H, S, L] = hsl(h); return `hsl(${H},${Math.round(S * 100)}%,${Math.round(Math.max(0.64, L) * 100)}%)`; }; // text on the dark rail: darkest stops still read
@@ -173,7 +189,18 @@ const stopsOf = (S, night) => S.groups.map((G) => (night ? lift(G.night) : G.col
 const inkOf = (S, night) => { const c = stopsOf(S, night); return `linear-gradient(90deg,${(c.length > 1 ? c : [c[0], c[0]]).join(",")})`; };
 const glowOf = (S) => { const c = stopsOf(S, 1); return c[Math.floor(c.length / 2)]; };
 const CSS = `
+.ma-press{--c:#5fd3dc;position:fixed;left:-36px;top:-36px;width:72px;height:72px;border-radius:50%;z-index:2147483000;pointer-events:none;opacity:0;
+  border:2px solid var(--c);box-shadow:0 0 24px color-mix(in srgb,var(--c) 45%,transparent),inset 0 0 18px color-mix(in srgb,var(--c) 30%,transparent);transform:scale(.3)}
+.ma-press.arm{animation:ma-press-arm .42s cubic-bezier(.3,.7,.3,1) forwards}
+.ma-press.on{animation:ma-press-on .28s cubic-bezier(.34,1.56,.64,1) forwards}
+.ma-press.out{animation:ma-press-out .22s ease-out forwards}
+@keyframes ma-press-arm{from{opacity:0;transform:scale(.3)}to{opacity:.75;transform:scale(.85)}}
+@keyframes ma-press-on{from{opacity:.75;transform:scale(.85)}to{opacity:1;transform:scale(1.12)}}
+@keyframes ma-press-out{from{opacity:.6}to{opacity:0;transform:scale(1.5)}}
 .ma-root{--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1)}
+.ma-root .ma-chip{transition:transform .2s var(--spring)}
+.ma-root .ma-chip:active{transform:scale(.97)}
+@media (prefers-reduced-motion:reduce){.ma-root *,.ma-menu,.ma-press{animation:none!important;transition-duration:.01ms!important}}
 .ma-root .lensink{background:var(--lens);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 .ma-sort{flex:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px 0 10px;border-radius:9px;border:1px solid var(--rim);background:var(--pill);color:var(--ink);
   box-shadow:0 4px 14px rgba(0,0,0,var(--sh2));-webkit-touch-callout:none;user-select:none;touch-action:pan-x;transition:transform .25s var(--spring);cursor:pointer;font:inherit}
@@ -182,7 +209,7 @@ const CSS = `
 .ma-sort svg{width:10px;height:10px;transition:transform .25s var(--ease)}
 .ma-sort:active,.ma-sort.arming{transform:scale(.94)}
 .ma-sort.open svg{transform:rotate(180deg)}
-.ma-menu{position:absolute;left:0;bottom:calc(100% + 6px);min-width:220px;padding:5px;border-radius:14px;background:var(--menu);border:1px solid var(--line2);z-index:6;
+.ma-menu{position:absolute;left:0;bottom:calc(100% + 2px);min-width:210px;padding:5px;border-radius:14px;background:var(--menu);border:1px solid var(--line2);z-index:6;
   box-shadow:0 18px 44px rgba(0,0,0,var(--sh3));transform-origin:18px 100%;opacity:0;transform:scale(.86) translateY(8px);transition:opacity .16s var(--ease),transform .26s var(--spring)}
 .ma-menu.on{opacity:1;transform:none}
 .ma-menu button{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:none;color:var(--ink);text-align:left;cursor:pointer;
@@ -218,10 +245,11 @@ const SORT_VARS = { dark: { "--pill": "rgba(22,28,29,.96)", "--rim": "rgba(236,2
   light: { "--pill": "rgba(251,250,247,.97)", "--rim": "rgba(27,26,23,.45)", "--menu": "#fbfaf7", "--acc": "#2b8a93", "--sh2": ".14", "--sh3": ".18" } };
 function SortName({ S, night }) {
   if (S.id !== "purpose") return jsx("b", { "data-testid": "sort-name", className: "lensink", style: { "--lens": inkOf(S, night) }, children: S.name });
-  const c = stopsOf(S, night); // one letter per wedge, in wheel order
-  return jsx("b", { "data-testid": "sort-name", children: [...S.name].map((ch, i) => jsx("span", { style: { color: c[i % c.length] }, children: ch }, i)) });
+  // one letter per wedge in wheel order ("Purposes" has 8, like "Emotions"); spread if the counts ever differ so every hue shows
+  const c = stopsOf(S, night), L = S.name.length;
+  return jsx("b", { "data-testid": "sort-name", children: [...S.name].map((ch, i) => jsx("span", { style: { color: c[L === c.length ? i : Math.round(i * (c.length - 1) / Math.max(1, L - 1))] }, children: ch }, i)) });
 }
-function SortPill({ sorts, S, onPick, night }) {
+function SortPill({ sorts, S, onPick, night, acc }) {
   const [open, setOpen] = useState(null); // null | { held }
   const btn = useRef(null), menu = useRef(null), sm = useRef({ down: false, fired: false, hot: null, x: 0, y: 0, t: 0 });
   const bloom = (b, still = false) => { // layout px, not rects: the menu is still scaling in as it opens
@@ -234,9 +262,9 @@ function SortPill({ sorts, S, onPick, night }) {
     if (still) b.classList.add("inked"); else { b.classList.add("bleeding"); b._ink = setTimeout(() => b.classList.contains("lit") && b.classList.add("inked"), 150); }
   };
   const light = (b) => { const m = sm.current; if (b === m.hot) return; m.hot?.classList.remove("hot", "lit", "inked"); m.hot = b;
-    menu.current?.classList.toggle("picking", !!b && !b.classList.contains("on")); if (b) { b.classList.add("hot"); if (!b.classList.contains("on")) bloom(b); } };
+    menu.current?.classList.toggle("picking", !!b && !b.classList.contains("on")); if (b) { b.classList.add("hot"); if (!b.classList.contains("on")) bloom(b); haptic("touch"); } };
   const close = () => { sm.current.hot = null; menu.current?.classList.remove("on"); setTimeout(() => setOpen((o) => (o?.closing ? null : o)), 180); setOpen((o) => (o ? { ...o, closing: true } : o)); };
-  const choose = (b) => setTimeout(() => { close(); if (b.dataset.sort !== S.id) onPick(b.dataset.sort); }, 260); // let the fill land before the menu folds
+  const choose = (b) => setTimeout(() => { close(); if (b.dataset.sort !== S.id) { haptic("keep"); onPick(b.dataset.sort); } }, 260); // let the fill land before the menu folds
   useEffect(() => { // mount: the chosen row sits filled with no motion, then the menu scales in from the pill
     if (!open || open.closing || !menu.current) return; const on = menu.current.querySelector("button.on"); if (on) bloom(on, true);
     void menu.current.offsetWidth; menu.current.classList.add("on");
@@ -244,16 +272,19 @@ function SortPill({ sorts, S, onPick, night }) {
     return () => document.removeEventListener("pointerdown", out, true);
   }, [open?.closing, !!open]);
   const away = (x, y) => { const d = (el) => { const r = el?.getBoundingClientRect(); return r ? Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) : 1e9; }; return Math.min(d(menu.current), d(btn.current)) > AWAY; };
-  const disarm = () => { const m = sm.current; m.down = false; clearTimeout(m.t); btn.current?.classList.remove("arming"); };
-  const down = (e) => { if (e.button > 0) return; const m = sm.current; Object.assign(m, { down: true, fired: false, x: e.clientX, y: e.clientY }); btn.current.setPointerCapture?.(e.pointerId); btn.current.classList.add("arming");
-    m.t = setTimeout(() => { m.fired = true; setOpen({ held: true }); }, HOLD); };
+  const disarm = () => { const m = sm.current; m.down = false; clearTimeout(m.t); clearTimeout(m.a); pressRing.hide(); btn.current?.classList.remove("arming"); };
+  const fire = () => { const m = sm.current; clearTimeout(m.t); m.fired = true; haptic("press"); pressRing.fire(); setOpen({ held: true }); };
+  const down = (e) => { if (e.button > 0) return; const m = sm.current; Object.assign(m, { down: true, fired: false, x: e.clientX, y: e.clientY, p0: e.pressure }); btn.current.setPointerCapture?.(e.pointerId); btn.current.classList.add("arming");
+    m.a = setTimeout(() => m.down && pressRing.arm(m.x, m.y, acc), 110); m.t = setTimeout(fire, HOLD); };
   const move = (e) => { const m = sm.current; if (!m.down) return;
+    // pressed harder, where the screen reports pressure: fire now
+    if (!m.fired && e.pointerType !== "mouse" && m.p0 > 0 && e.pressure - m.p0 > FORCE) fire();
     if (m.fired) { if (away(e.clientX, e.clientY)) { disarm(); return close(); } light(document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".ma-menu [data-sort]") ?? null); }
     else if (Math.hypot(e.clientX - m.x, e.clientY - m.y) > SLOP) disarm(); }; // a scroll of the rail, not a press
   const up = (e) => { const m = sm.current; if (!m.down) return; const fired = m.fired; disarm();
     if (fired) { if (m.hot) choose(m.hot); return; } // let go on nothing: the menu stays for a tap
     if (e.type === "pointercancel" || Math.hypot(e.clientX - m.x, e.clientY - m.y) > SLOP) return;
-    open && !open.closing ? close() : setOpen({ held: false }); };
+    if (open && !open.closing) return close(); haptic("touch"); setOpen({ held: false }); };
   return jsxs("div", { style: { position: "relative", flex: "none" }, children: [
     jsxs("button", { ref: btn, "data-testid": "sort", className: `ma-sort${open && !open.closing ? " open" : ""}`, "aria-haspopup": "menu", "aria-expanded": !!open && !open.closing, "aria-label": `Sort the atlas by (now ${S.name})`,
       onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up, onContextMenu: (e) => e.preventDefault(),
@@ -284,6 +315,7 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
   const [areas, setAreas] = useState(() => new Set());
   const [wedges, setWedges] = useState(() => new Set());
   const [since, setSince] = useState(false);
+  const [proof, setProof] = useState(false); // the Proof skills pin: kept across sorts, like Since
   const [replay, setReplay] = useState(null); // { t, playing }
   const [peek, setPeek] = useState(null); // hold-to-read: { n, x, y }
   const [pulse, setPulse] = useState(null);
@@ -330,9 +362,10 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
     if (areas.size) xs = xs.filter((t) => areas.has(S.of(t)));
     if (wedges.size) xs = xs.filter((t) => wedges.has(t.gid));
     if (since && delta) { const s = new Set(delta.ids); xs = xs.filter((t) => s.has(t.id)); }
+    if (proof) xs = xs.filter((t) => PROOF.test(t.id));
     if (replay) xs = xs.filter((t) => t.born <= replay.t);
     return xs.length === data.tracks.length && !replay ? null : xs.map((t) => t.id);
-  }, [data, S, areas, wedges, since, delta, replay?.t]);
+  }, [data, S, areas, wedges, since, proof, delta, replay?.t]);
 
   // a new sort is a new vocabulary: the old picks don't exist in it, so the filter lets go as the dots refile
   const setSort = (id) => { setSel(null); setAreas(new Set()); setWedges(new Set()); setSortId(id); };
@@ -352,6 +385,9 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
   const peeked = useRef(null);
   onHold.current = (phase, n, x, y) => {
     const r = box.current?.getBoundingClientRect();
+    // the ring under the finger wears the held dot's colour in the current sort
+    const tone = n?.level === 4 ? (lens?.(n.t) ?? hue(S.groups.find((G) => G.id === S.of(n.t)) ?? S.groups[0])) : th.ink;
+    if (phase === "arm") pressRing.arm(x, y, tone); else if (phase === "fire") { haptic("press"); pressRing.fire(tone); } else if (phase === "move") pressRing.move(x, y); else pressRing.hide();
     if ((phase === "fire" || phase === "move") && n?.level === 4 && r) { peeked.current = n; setPeek({ n, x: x - r.left, y: y - r.top, w: r.width }); }
     else if (phase === "end") { const m = n?.level === 4 ? n : peeked.current; peeked.current = null; setPeek(null); if (m) setSel(m); }
     else if (phase === "cancel") { peeked.current = null; setPeek(null); }
@@ -390,7 +426,7 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
       // the rail, docked like Sound Atlas's: Sort, then the chips it names, then the pins (since, watch it learn).
       // One row on a wide window; on a phone the pill and pins are row 1 and the chips row 2, as in the reference.
       // The pill sits outside the scrolling chips so its menu (which opens above it) is never clipped.
-      sel && narrow ? null : jsxs("div", { key: "b", ref: at("bar"), style: { position: "absolute", left: 10, right: sel ? 428 : 10, bottom: 10, display: "flex", flexDirection: "column", gap: 6, zIndex: 2 }, children: [
+      jsxs("div", { key: "b", ref: at("bar"), style: { position: "absolute", left: 10, right: sel && !narrow ? 428 : 10, bottom: sel && narrow ? "calc(46% + 16px)" : 10, display: "flex", flexDirection: "column", gap: 6, zIndex: 2 }, children: [
         replay ? jsxs("div", { "data-testid": "replay", style: { display: "flex", alignItems: "center", gap: 8 }, children: [
           jsx("button", { "aria-label": replay.playing ? "Pause" : "Play", style: { ...T.ctl, width: 28, padding: 0, justifyContent: "center" }, onClick: () => setReplay((r) => ({ ...r, playing: !r.playing })), children: replay.playing ? "❚❚" : "▶" }),
           jsx("input", { type: "range", "aria-label": "Timeline", min: span[0], max: span[1], step: 3600, value: Math.round(replay.t), style: { flex: 1, minWidth: 80, accentColor: th.ink },
@@ -402,18 +438,25 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
           const chips = S.groups.map((G) => { const picked = areas.has(G.id);
             // like Sound Atlas, a chip flies the map to what it picks
             const onClick = () => { setSel(null); toggleArea(G.id); const next = new Set(areas); picked ? next.delete(G.id) : next.add(G.id); const A = atlas.current; if (!A) return; next.size ? A.flyToIds([...(S.hubSort === S.id ? [...next].map((id) => "f:" + id) : []), ...data.tracks.filter((t) => next.has(S.of(t))).map((t) => t.id)], 700) : A.fitAll(600); };
-            return jsxs("button", { key: G.id, "data-area": G.id, title: G.ask, "aria-pressed": picked, onClick,
+            return jsxs("button", { key: G.id, className: "ma-chip", "data-area": G.id, title: G.ask, "aria-pressed": picked, onClick,
               style: picked ? { ...T.ctl, background: hue(G), borderColor: hue(G), color: "#0d1112" } : T.ctl,
               children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: picked ? "#0d1112" : hue(G) } }), G.name,
                 jsx("small", { style: picked ? { ...T.count, color: "#0d1112", opacity: 0.75 } : T.count, children: G.count })] }); });
+          // in Time a hub tap filters by purpose; the chip says so and lets it go (otherwise only the count would show it)
+          if (wedges.size) chips.unshift(jsxs("button", { key: "wedges", className: "ma-chip", "data-testid": "wedges", title: "purposes picked on the map: tap to let go", onClick: () => setWedges(new Set()),
+            style: { ...T.ctl, borderColor: SORT_VARS[mode]["--acc"], color: SORT_VARS[mode]["--acc"] }, children: [[...wedges].map((id) => data.org.byId[id]?.name).join(" · "), " ×"] }));
           const pins = [
-            delta ? jsxs("button", { key: "pin-since", "data-testid": "since", title: "Since you last looked", "aria-pressed": since, onClick: () => { setSince((v) => !v); if (!since) atlas.current?.flyToIds(delta.ids, 700); }, style: T.on(since),
+            jsxs("button", { key: "pin-proof", className: "ma-chip", "data-testid": "proof", title: "skills that prove things: reviews, gates, receipts, qualification", "aria-pressed": proof,
+              onClick: () => { setSel(null); setProof((v) => !v); if (!proof) atlas.current?.flyToIds(data.tracks.filter((t) => PROOF.test(t.id)).map((t) => t.id), 700); }, style: T.on(proof),
+              children: [narrow ? "✓ Proof" : "✓ Proof skills", jsx("small", { style: proof ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: data.tracks.filter((t) => PROOF.test(t.id)).length })] }),
+            delta ? jsxs("button", { key: "pin-since", className: "ma-chip", "data-testid": "since", title: "Since you last looked", "aria-pressed": since, onClick: () => { setSince((v) => !v); if (!since) atlas.current?.flyToIds(delta.ids, 700); }, style: T.on(since),
               children: [narrow ? "✦ Since" : "✦ Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} · ${delta.used.length} used` })] }) : null,
-            replay ? null : jsx("button", { key: "pin-watch", "aria-label": "Watch it learn", onClick: () => { setSel(null); setReplay({ t: span[0], playing: true }); }, style: T.ctl, children: narrow ? "▶ Learn" : "▶ Watch it learn" }),
+            replay ? null : jsx("button", { key: "pin-watch", className: "ma-chip", "aria-label": "Watch it learn", onClick: () => { setSel(null); setReplay({ t: span[0], playing: true }); }, style: T.ctl, children: narrow ? "▶ Learn" : "▶ Watch it learn" }),
           ].filter(Boolean);
-          const pill = jsx(SortPill, { key: "sort", sorts, S, night, onPick: setSort });
+          const pill = jsx(SortPill, { key: "sort", sorts, S, night, acc: SORT_VARS[mode]["--acc"], onPick: setSort });
           const scroll = (key, kids) => jsx("div", { key, style: { flex: 1, minWidth: 0, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: "0 -10px 0 0", padding: "0 10px 0 0", ...T.fade }, children: kids });
-          if (!narrow) return [jsxs("div", { key: "row", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, jsx("span", { key: "s0", style: T.sep }), scroll("chips", [...chips, pins.length ? jsx("span", { key: "s1", style: T.sep }) : null, ...pins])] })];
+          // pins sit outside the scroller (as in the reference) so 8+ chips never slide them offscreen
+          if (!narrow) return [jsxs("div", { key: "row", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, scroll("chips", chips), jsx("span", { key: "s1", style: T.sep }), ...pins] })];
           return [jsxs("div", { key: "r1", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, jsx("span", { key: "sp", style: { flex: 1 } }), ...pins] }),
             jsx("div", { key: "r2", style: { display: "flex", margin: "0 -10px", padding: "0 10px" }, children: scroll("chips", chips) })];
         })(),
@@ -425,7 +468,7 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
         peekText ? jsx("div", { style: { color: th.off }, children: peekText.slice(0, 220) }) : null,
         jsx("div", { style: { ...T.key, marginTop: 8 }, children: "let go to open" }),
       ] }) : null,
-      sel ? jsx(Card, { key: "c", node: sel, data, graph: q.data, onPick: pick, th, mode, narrow, cardRef: at("card") }) : null,
+      sel ? jsx(Card, { key: "c", node: sel, data, graph: q.data, onPick: pick, th, mode, narrow, cardRef: at("card"), S, lens }) : null,
     ];
   }
   const vars = { "--ink": th.ink, "--mute": th.mute, "--line2": th.line2, ...SORT_VARS[mode] };

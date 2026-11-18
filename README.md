@@ -11,17 +11,23 @@ button switches the map and the choice sticks.
 **Sort** (bottom-left, like Sound Atlas's Sort pill): one choice decides where every dot sits, what colour it is and
 what the chips filter by. Switching glides each dot to its new wedge, so you watch the same memories being refiled.
 Tap the pill for the menu, or hold it and slide onto a row, then let go. The chosen row's colour bleeds out of its
-coloured subtitle into the row.
+coloured subtitle into the row. The touch feel is Sound Atlas's: a ring grows under a held finger in the colour of
+what is held, and each haptic means one thing (a light tick per row crossed, a firm press when a hold fires, a
+double pulse when a choice is committed).
 
 | Sort | ring 1 / chips | colour means |
 |---|---|---|
-| **Purpose** (default) | the purpose wheel: Think · Your apps · Craft · Build · Agents · Operate & secure · Research · Connect | what it's for (the wheel's fixed hues) |
-| **Time** | the star map's axis: radius = last active, adaptive date rings, angle on the purpose wedge; chips = Last day … Earlier | how recent: dim and far = long ago, white = just now |
+| **Purposes** (default; 8 letters, one per wedge in its hue, like "Emotions") | the purpose wheel: Think · Your apps · Craft · Build · Agents · Operate & secure · Research · Connect | what it's for (the wheel's fixed hues) |
+| **Time** | the star map's axis: radius = last active, adaptive date rings, angle on the purpose wedge; chips = Last day … Earlier | how recent: dim and far = long ago, white = just now. The purpose hubs go grey here, so recency owns the hue |
 | **Use** | Never · Once · A few · Often · Constantly | warmth: cold grey ember → gold |
-| **Origin** | Agent-made · Taught (/learn) · Installed · Agent notes · About you | who put it there |
-| **Proof** | Proven (receipts, gates, qualification) · Unproven | green = it carries proof |
+| **Origin** | Agent-made · Taught (/learn) · Installed · Agent notes · About you | who put it there; no hue shared with a purpose wedge |
 
-Under every sort except Time, ring 2 is the purpose wedge and ring 3 the name family, so direction still reads.
+**✓ Proof skills** is a pin beside Since and Watch it learn, not a sort: it picks skills that prove things
+(`-review`, `-gates`, `-receipts`, `-qualification`…). A name can say a skill proves things; it can't say the skill
+itself is proven, so the map doesn't claim it.
+
+Under every sort except Time, ring 2 is the purpose wedge and ring 3 the name family, so direction still reads. Ring 2
+only shades lightness, never hue, so a dot's hue always says the sort. The card's dots wear the same colour as on the map.
 The purpose wheel's order is fixed (`src/taxonomy.js`): of all 2,520 orders, it puts the most `related_skills`
 links in neighbouring wedges, 1.76× the random-order mean on a real 372-skill graph. Memories are filed by subject,
 in the wedge of the skills they link to. Dots run oldest → newest outward; a ringed dot is agent-made.
