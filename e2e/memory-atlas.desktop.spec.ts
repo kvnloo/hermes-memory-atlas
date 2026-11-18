@@ -127,6 +127,9 @@ test('Memory Atlas opens as a popup over Hermes desktop and draws the learning g
     expect(await fitted()).toMatchObject({ buf: true }); expect((await fitted()).span).toBeGreaterThan(0.8) // and again on reopen
     await root.getByRole('button', { name: 'Close Memory Atlas' }).click()
     await expect(popup).toHaveCount(0)
+    // reference: the built-in star map over the same graph, for side-by-side design comparison
+    await page.evaluate(() => { window.location.hash = '#/starmap' }); await page.waitForTimeout(8000)
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-starmap.png') })
   } finally {
     const vid = video ? page.video() : null
     await app.close().catch(() => undefined)
