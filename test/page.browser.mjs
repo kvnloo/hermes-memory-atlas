@@ -86,8 +86,45 @@ ok(!(await m.getByTestId("since").count()), "phone: a first visit shows no since
 await shot(m, "phone-overview");
 await magic(m, "phone");
 ok(!merrs.length, `phone: no page errors ${merrs.join(" | ")}`);
+// REF_URL=<Sound Atlas page>: shoot the reference in matching states and dump every control's computed style
+// for both apps into preview/dist/compare/ (the input a UI critic compares component by component)
+if (process.env.REF_URL) await compare(process.env.REF_URL);
 await b.close(); srv.close();
 process.exit(fail.length ? 1 : 0);
+
+async function compare(ref) {
+  const out = join(dist, "compare"); await mkdir(out, { recursive: true });
+  const { writeFile } = await import("node:fs/promises");
+  const styles = (root) => [...document.querySelectorAll(`${root} :is(button,a,[role=button],small,strong,b,h1,h2,h3,h4,p,nav,header,section,label,input,select,span)`)].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(e).visibility !== "hidden"; }).slice(0, 160).map((e) => {
+    const s = getComputedStyle(e), r = e.getBoundingClientRect(), ps = getComputedStyle(e.parentElement);
+    return { tag: e.tagName.toLowerCase(), cls: String(e.className).slice(0, 40), text: (e.innerText || e.value || "").trim().replace(/\s+/g, " ").slice(0, 32), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
+      font: `${s.fontWeight} ${s.fontSize}/${s.lineHeight} ${s.fontFamily.split(",")[0]}`, ls: s.letterSpacing, tt: s.textTransform, color: s.color, bg: s.backgroundColor, border: `${s.borderTopWidth} ${s.borderTopColor}`, radius: s.borderTopLeftRadius, pad: s.padding, gap: ps.gap, opacity: s.opacity, shadow: s.boxShadow === "none" ? "" : s.boxShadow.slice(0, 50) }; });
+  const views = [["desktop", { viewport: { width: 1280, height: 800 } }], ["phone", { viewport: { width: 384, height: 832 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2.8125 }]];
+  for (const [tag, o] of views) {
+    // reference: overview, one feel picked (the filter), one track open (the sheet)
+    const r = await b.newPage(o); await r.goto(ref); await r.waitForFunction(() => window.__sa?.A?.graph, null, { timeout: 60000 }); await r.waitForTimeout(2500);
+    await r.screenshot({ path: join(out, `ref-${tag}-overview.png`) }); const ro = await r.evaluate(styles, "body");
+    await r.locator("#chips .chip.feel").nth(1).click(); await r.waitForTimeout(1200);
+    await r.screenshot({ path: join(out, `ref-${tag}-filter.png`) }); const rf = await r.evaluate(styles, "body");
+    await r.evaluate(() => { const t = window.__sa.result?.[0] ?? window.__sa.all[0]; window.__sa.select(t); }); await r.waitForTimeout(1500);
+    await r.screenshot({ path: join(out, `ref-${tag}-selected.png`) }); const rs = await r.evaluate(styles, "body");
+    await r.close();
+    // ours, same states
+    const q = await b.newPage(o); await q.goto(`${base}/index.html`);
+    await q.getByRole("button", { name: "Memory Atlas" }).click(); await q.waitForSelector("[data-testid=memory-atlas] canvas"); await q.waitForTimeout(2000);
+    await q.screenshot({ path: join(out, `ours-${tag}-overview.png`) }); const oo = await q.evaluate(styles, "[role=dialog]");
+    await q.locator("[data-area=craft]").click(); await q.waitForTimeout(900);
+    await q.screenshot({ path: join(out, `ours-${tag}-filter.png`) }); const of = await q.evaluate(styles, "[role=dialog]");
+    await q.locator("[data-area=craft]").click();
+    const id = await q.evaluate(() => { const A = document.querySelector("[data-testid=memory-atlas] canvas").__atlas; const L = A.graph.leaves.find((n) => n.t.node.description); A.focus(L.id, 0); return L.id; }); await q.waitForTimeout(700);
+    const xy = await q.evaluate((id) => { const c = document.querySelector("[data-testid=memory-atlas] canvas"), s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; }, id);
+    if (tag === "phone") await q.touchscreen.tap(xy.x, xy.y); else await q.mouse.click(xy.x, xy.y); await q.waitForTimeout(1000);
+    await q.screenshot({ path: join(out, `ours-${tag}-selected.png`) }); const os = await q.evaluate(styles, "[role=dialog]");
+    await q.close();
+    await writeFile(join(out, `styles-${tag}.json`), JSON.stringify({ ref: { overview: ro, filter: rf, selected: rs }, ours: { overview: oo, filter: of, selected: os } }, null, 1));
+    ok(true, `compare ${tag}: shots + styles in ${out}`);
+  }
+}
 
 // The magic, on one open map: views, lenses, the map as the filter, since-you-last-looked, replay, hold-to-read, pulse.
 async function magic(p, tag) {
