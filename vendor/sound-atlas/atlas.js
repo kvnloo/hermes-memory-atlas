@@ -209,6 +209,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
     org = o; tints.clear();
     const old = g.byId, first = old.size <= 1;
     g = layout(tracks, org);
+    org?.place?.(g); // host hook: a view may re-place the laid-out nodes (Memory Atlas's Time view)
     for (const n of g.byId.values()) {
       const o = old.get(n.id);
       if (first) { n.dx = n.x; n.dy = n.y; n.al = 0; continue; } // first load: the bloom does the motion

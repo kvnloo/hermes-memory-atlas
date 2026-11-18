@@ -504,6 +504,7 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
     tints.clear();
     const old = g.byId, first = old.size <= 1;
     g = layout(tracks, org);
+    org?.place?.(g);
     for (const n of g.byId.values()) {
       const o2 = old.get(n.id);
       if (first) {
@@ -1831,20 +1832,103 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
   };
 }
 
-// src/memory-org.js
-var MAX_GROUPS = 8;
-var HUES = [
-  ["#7b3fa0", "#c38bff"],
-  ["#d6453d", "#ff6b5f"],
-  ["#c27c0e", "#ffbf4d"],
-  ["#2f6fd6", "#6ea8ff"],
-  ["#1f8a5b", "#4fd69a"],
-  ["#c2457a", "#ff86b8"],
-  ["#2b8a93", "#5fd3dc"],
-  ["#8a6d1f", "#e6c35a"],
-  ["#4f5fb8", "#9aa8ff"],
-  ["#a0522d", "#ff9f6b"]
+// src/taxonomy.js
+var WHEEL = [
+  {
+    id: "think",
+    name: "Think",
+    ask: "principles, reasoning, how to decide",
+    hue: ["#6d4bc4", "#b59cff"],
+    cats: ["pstack"],
+    words: "principle think reason decide decision why how plan architect interrogate reflect sharpen design-space foundational laziness premise teach explain bro recall in-your-own-words correct taste critique critic"
+  },
+  {
+    id: "products",
+    name: "Your apps",
+    ask: "the apps and sites you're building",
+    hue: ["#c27c0e", "#ffbf4d"],
+    cats: [],
+    words: "dash garden room garden-room kingdom ace campus anki southpaw sport gev noop pomerado quackles glide lawnchair detent z0live omarchy neuroforge limitless app game site lab almanac"
+  },
+  {
+    id: "craft",
+    name: "Craft",
+    ask: "pictures, film, music, 3D, design",
+    hue: ["#c2457a", "#ff86b8"],
+    cats: ["creative", "media"],
+    words: "blender render image video film music song sound art design visual ui ux style theme svg comfyui manim p5js threejs gltf mesh texture moss plant botanical lighting scene animation motion fframes fframestudio launch showcase typography infographic diagram sketch quackles"
+  },
+  {
+    id: "build",
+    name: "Build",
+    ask: "code, tests, git, shipping",
+    hue: ["#4f5fb8", "#9aa8ff"],
+    cats: ["software-development", "verification", "github"],
+    words: "code coding test tests tdd e2e debug debugging git github pr fork branch merge commit review bugbot refactor typescript python node rust bend law laws proof proofs verify verification spike ci build release upstream contribution repo worktree harness gate gates receipts qualification lint"
+  },
+  {
+    id: "agents",
+    name: "Agents",
+    ask: "Hermes, models, subagents, memory",
+    hue: ["#2b8a93", "#5fd3dc"],
+    cats: ["autonomous-ai-agents", "jev"],
+    words: "hermes agent agents claude codex opencode fable advisor model models routing llm subagent delegate swarm arena orchestration session profile gateway memory skill skills tern omp acp mcp voice realtime prompt goal loop lane lanes vllm token"
+  },
+  {
+    id: "operate",
+    name: "Operate & secure",
+    ask: "machines, phones, secrets, uptime",
+    hue: ["#d6453d", "#ff6b5f"],
+    cats: ["devops", "operations"],
+    words: "secret secrets intake bws key keys password sudo token vault ssh tailnet tailscale adb phone android device k3s fleet host network router disk cleanup backup offsite restore recovery uptime service systemd install deploy vercel cloudflare gpu cuda pc desktop window display focus root pressure performance"
+  },
+  {
+    id: "research",
+    name: "Research",
+    ask: "finding out, sources, history",
+    hue: ["#2f6fd6", "#6ea8ff"],
+    cats: ["research"],
+    words: "research arxiv source sources evidence-backed study paper search find recall history dossier corpus frontier kb wiki benchmark eval evaluation survey council lineage provenance replay ecosystem audit forensics x-post geolocation"
+  },
+  {
+    id: "connect",
+    name: "Connect",
+    ask: "mail, calendar, docs, people",
+    hue: ["#1f8a5b", "#4fd69a"],
+    cats: ["email", "productivity", "apple", "social-media", "note-taking"],
+    words: "email mail inbox gmail calendar docs notion airtable office word excel powerpoint pptx docx xlsx pdf meeting teams discord telegram slack social x twitter xurl obsidian contacts job application"
+  }
 ];
+var WHEEL_BY_ID = Object.fromEntries(WHEEL.map((w, i) => [w.id, { ...w, i }]));
+var PROOF = /-(qualification|receipts?|gates?|audit|evidence|verification|parity|proof|review|critic|harness|attestation|requalification)$/;
+var words = /* @__PURE__ */ new Map();
+WHEEL.forEach((w) => {
+  for (const t of w.words.split(/\s+/)) if (t && !words.has(t)) words.set(t, []);
+  for (const t of w.words.split(/\s+/)) if (t) words.get(t).push(w.id);
+});
+var cats = new Map(WHEEL.flatMap((w) => w.cats.map((c) => [c, w.id])));
+var toks = (s) => String(s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+function classify(n) {
+  const score = /* @__PURE__ */ new Map();
+  const add = (id2, w) => score.set(id2, (score.get(id2) ?? 0) + w);
+  const id = String(n.id ?? n.label ?? "");
+  const nameT = toks(id);
+  if (nameT.length > 1) for (const ids of [words.get(nameT.slice(0, 2).join("-")) ?? []]) ids.forEach((x) => add(x, 4));
+  nameT.forEach((t, k) => (words.get(t) ?? []).forEach((x) => add(x, k === 0 ? 3 : 2)));
+  if (n.category && cats.has(n.category)) add(cats.get(n.category), 2.5);
+  for (const t of new Set(toks(n.description))) (words.get(t) ?? []).forEach((x) => add(x, 0.6));
+  let best = null, top = 0;
+  for (const w of WHEEL) {
+    const s = score.get(w.id) ?? 0;
+    if (s > top) {
+      top = s;
+      best = w.id;
+    }
+  }
+  return best;
+}
+
+// src/memory-org.js
 var ORIGIN = { agent: [0, "agent-made"], learn: [1, "taught (/learn)"], used: [2, "installed"], memory: [0, "agent notes"], profile: [1, "about you"] };
 var TINTS = [[0, 6], [14, 12], [-14, -8], [8, -10], [-8, 10], [18, 0], [-18, 4]];
 var pretty = (s) => s.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -1854,62 +1938,10 @@ var count = (xs, f) => xs.reduce((m, x) => {
   const k = f(x);
   return m.set(k, (m.get(k) ?? 0) + 1);
 }, /* @__PURE__ */ new Map());
+var bornOf = (n) => n.createdAt ?? n.timestamp ?? 0;
 function toAtlas(graph) {
   const nodes = graph?.nodes ?? [];
   const N = nodes.length;
-  const isLoose = (n) => n.kind !== "memory" && (!n.category || n.category === "skills");
-  const prefixN = count(nodes.filter(isLoose), (n) => tok(n.id, 0));
-  const big = Math.max(8, Math.ceil(N * 0.025));
-  const areaOf = (n) => n.kind === "memory" ? "memory" : !isLoose(n) ? n.category : prefixN.get(tok(n.id, 0)) >= big ? "~" + tok(n.id, 0) : "skills";
-  const ranked = [...count(nodes, areaOf).entries()].sort((a, b) => a[0] === "memory" ? -1 : b[0] === "memory" ? 1 : b[1] - a[1] || a[0].localeCompare(b[0]));
-  const keep = ranked.length > MAX_GROUPS ? ranked.slice(0, MAX_GROUPS - 1) : ranked;
-  const kept = new Set(keep.map(([c]) => c));
-  const groups = keep.map(([c]) => c);
-  if (kept.size < ranked.length) groups.push("other");
-  const name = (id) => id === "other" ? "Other" : id === "skills" ? "Uncategorised" : id === "memory" ? "Memory" : pretty(id.replace(/^~/, ""));
-  const byId = {};
-  groups.forEach((id, i) => {
-    const [color, night] = HUES[i % HUES.length];
-    byId[id] = { i, id, name: name(id), color, night, count: 0 };
-  });
-  const gidOf = (n) => kept.has(areaOf(n)) ? areaOf(n) : "other";
-  const gids = nodes.map(gidOf);
-  const gN = count(gids, (g) => g);
-  const famKey = (n, g) => n.kind === "memory" ? originOf(n) : tok(n.id, g.startsWith("~") ? 1 : 0) || n.id;
-  const keyN = count(nodes.map((n, i) => gids[i] + "|" + famKey(n, gids[i])), (k) => k);
-  const fam = nodes.map((n, i) => {
-    const g = gids[i];
-    if (n.kind === "memory") {
-      const o = originOf(n);
-      return [o, ORIGIN[o][1], ORIGIN[o][0]];
-    }
-    if (gN.get(g) <= 8) return ["all", byId[g].name, 0];
-    const k = famKey(n, g), m = keyN.get(g + "|" + k);
-    return m >= Math.max(3, Math.ceil(gN.get(g) / 12)) ? [k, pretty(k), -m] : ["more", "more", 1e9];
-  });
-  const famSize = count(fam.map((f, i) => gids[i] + "|" + f[0]), (k) => k);
-  const famIdx = /* @__PURE__ */ new Map();
-  const partN = count(nodes.map((n, i) => gids[i] + "|" + fam[i][0] + "|" + originOf(n)), (k) => k);
-  const tracks = nodes.map((n, i) => {
-    const gid = gids[i], f = fam[i], fk = gid + "|" + f[0], o = originOf(n);
-    byId[gid].count++;
-    if (!famIdx.has(fk)) famIdx.set(fk, famIdx.size);
-    const split = n.kind !== "memory" && famSize.get(fk) >= 12 && partN.get(fk + "|" + o) >= 4;
-    return {
-      id: n.id,
-      title: n.label,
-      node: n,
-      gid,
-      origin: ORIGIN[o][1],
-      // atlas.js: `bpm` orders a style's leaves inner -> outer; `src` "web" rings the dot, "shortlist" enlarges it.
-      bpm: n.timestamp ?? 0,
-      src: n.pinned ? "shortlist" : n.createdBy === "agent" ? "web" : "",
-      a: [f[0], f[1], f[2], TINTS[famIdx.get(fk) % TINTS.length]],
-      b: split ? [o, ORIGIN[o][1], ORIGIN[o][0]] : [f[0], f[1], 0],
-      order: i
-    };
-  });
-  const org = { byId, of: (t) => t.gid, path: (t) => [t.a, t.b], rows: Math.max(2, Math.min(7, Math.round(N / 250))) };
   const adj = /* @__PURE__ */ new Map();
   const link = (a, b) => {
     if (!adj.has(a)) adj.set(a, /* @__PURE__ */ new Set());
@@ -1920,7 +1952,101 @@ function toAtlas(graph) {
     link(e.target, e.source);
   }
   const related = (id) => [...adj.get(id) ?? []];
-  return { tracks, org, related, groups: groups.map((id) => byId[id]) };
+  const wedge = /* @__PURE__ */ new Map();
+  for (const n of nodes) if (n.kind !== "memory") wedge.set(n.id, classify(n) ?? "build");
+  for (const n of nodes) if (n.kind === "memory") {
+    const votes = count(related(n.id).map((id) => wedge.get(id)).filter(Boolean), (w) => w);
+    const top = [...votes.entries()].sort((a, b) => b[1] - a[1] || WHEEL_BY_ID[a[0]].i - WHEEL_BY_ID[b[0]].i)[0];
+    wedge.set(n.id, top?.[0] ?? classify({ id: "", description: n.label }) ?? "agents");
+  }
+  const byId = {};
+  WHEEL.forEach((w, i) => {
+    byId[w.id] = { i, id: w.id, name: w.name, ask: w.ask, color: w.hue[0], night: w.hue[1], count: 0 };
+  });
+  const gids = nodes.map((n) => wedge.get(n.id));
+  const gN = count(gids, (g) => g);
+  const famKey = (n) => tok(n.id, 0) || n.id;
+  const keyN = count(nodes.map((n, i) => gids[i] + "|" + famKey(n)), (k) => k);
+  const fam = nodes.map((n, i) => {
+    const g = gids[i];
+    if (n.kind === "memory") return ["~mem", "memories", 1e9 + 1];
+    if (gN.get(g) <= 8) return ["all", byId[g].name, 0];
+    const k = famKey(n), m = keyN.get(g + "|" + k);
+    return m >= Math.max(3, Math.ceil(gN.get(g) / 12)) ? [k, pretty(k), -m] : ["more", "more", 1e9];
+  });
+  const famSize = count(fam.map((f, i) => gids[i] + "|" + f[0]), (k) => k);
+  const famIdx = /* @__PURE__ */ new Map();
+  const partN = count(nodes.map((n, i) => gids[i] + "|" + fam[i][0] + "|" + originOf(n)), (k) => k);
+  const tracks = nodes.map((n, i) => {
+    const gid = gids[i], f = fam[i], fk = gid + "|" + f[0], o = originOf(n);
+    byId[gid].count++;
+    if (!famIdx.has(fk)) famIdx.set(fk, famIdx.size);
+    const split = famSize.get(fk) >= 12 && partN.get(fk + "|" + o) >= 4;
+    return {
+      id: n.id,
+      title: n.label,
+      node: n,
+      gid,
+      origin: ORIGIN[o][1],
+      born: bornOf(n),
+      // atlas.js: `bpm` orders a style's leaves inner -> outer; `src` "web" rings the dot, "shortlist" enlarges it.
+      bpm: n.timestamp ?? 0,
+      src: n.pinned ? "shortlist" : n.createdBy === "agent" ? "web" : "",
+      a: [f[0], f[1], f[2], TINTS[famIdx.get(fk) % TINTS.length]],
+      b: split ? [o, ORIGIN[o][1], ORIGIN[o][0]] : [f[0], f[1], 0],
+      order: i
+    };
+  });
+  const org = { byId, of: (t) => t.gid, path: (t) => [t.a, t.b], rows: Math.max(2, Math.min(7, Math.round(N / 250))) };
+  const groups = WHEEL.map((w) => byId[w.id]).filter((G) => G.count);
+  return { tracks, org, related, groups, timeOrg: { ...org, place: placeByTime } };
+}
+function placeByTime(g) {
+  const L = g.leaves;
+  if (!L.length) {
+    g.timeRings = [];
+    return;
+  }
+  const ts = L.map((n) => n.t.node.timestamp ?? 0).filter(Boolean);
+  const t0 = Math.min(...ts), t1 = Math.max(...ts), R = g.R4, r0 = R * 0.08, span = Math.max(t1 - t0, 1);
+  const rOf = (t) => r0 + (R - r0) * ((t || t0) - t0) / span;
+  const seed = (s) => {
+    let h = 2166136261;
+    for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    return (h >>> 0) / 4294967296;
+  };
+  for (const n of L) {
+    const r = rOf(n.t.node.timestamp), a = n.a + (seed(n.id) - 0.5) * g.step * 2.2;
+    n.r = r;
+    n.x = Math.cos(a) * r;
+    n.y = Math.sin(a) * r;
+  }
+  const out = { 1: R + 120, 2: R + 62, 3: R + 34 };
+  for (const n of g.byId.values()) if (n.level > 0 && n.level < 4) {
+    n.x = Math.cos(n.a) * out[n.level];
+    n.y = Math.sin(n.a) * out[n.level];
+  }
+  g.outer = R + 24;
+  g.R4 = R + 8;
+  g.timeRings = dateRings(t0, t1).map(([t, label]) => ({ r: rOf(t), label }));
+}
+function dateRings(t0, t1) {
+  const D = 86400, span = t1 - t0, out = [];
+  const fmt = (t, o) => new Date(t * 1e3).toLocaleDateString("en-US", o);
+  if (span <= 0) return out;
+  if (span < 10 * D) for (let t = Math.ceil(t0 / D) * D; t < t1; t += D) out.push([t, fmt(t, { month: "short", day: "numeric" })]);
+  else if (span < 70 * D) {
+    const w = 7 * D;
+    for (let t = Math.ceil(t0 / w) * w; t < t1; t += w) out.push([t, fmt(t, { month: "short", day: "numeric" })]);
+  } else {
+    const d = new Date(t0 * 1e3);
+    d.setUTCDate(1);
+    d.setUTCHours(0, 0, 0, 0);
+    const step = span > 900 * D ? 12 : span > 400 * D ? 3 : 1;
+    for (d.setUTCMonth(d.getUTCMonth() + 1); d.getTime() / 1e3 < t1; d.setUTCMonth(d.getUTCMonth() + step)) out.push([d.getTime() / 1e3, fmt(d.getTime() / 1e3, step >= 12 ? { year: "numeric" } : { month: "short", year: "2-digit" })]);
+  }
+  const k = Math.ceil(out.length / 6);
+  return out.filter((_, i) => i % k === 0);
 }
 
 // src/plugin.js
@@ -1938,11 +2064,57 @@ var THEMES = {
   light: { bg: "#f4f2ed", ink: "#1b1a17", mute: "#8a857a", line: "#dedad1", panel: "rgba(250,249,246,.9)" }
 };
 var THEME_KEY = "memory-atlas.theme";
+var SEEN_KEY = "memory-atlas.seen";
 var fmtDate = (ts) => ts ? new Date(ts * 1e3).toLocaleDateString(void 0, { day: "numeric", month: "short", year: "numeric" }) : "undated";
-function Atlas({ data, mode, onSelect, selected, atlasRef, settled }) {
-  const canvas = useRef(null);
+var narrowQ = () => globalThis.matchMedia?.("(max-width: 600px)").matches ?? false;
+var VIEWS = [
+  { id: "purpose", name: "Purpose", hint: "angle = what it's for \xB7 ring 2 = family \xB7 ring 3 = origin \xB7 outward = newer" },
+  { id: "time", name: "Time", hint: "the star map's axis: core = oldest, rim = active now \xB7 angle = purpose" }
+];
+var hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+var ramp = (a, b, k) => {
+  const A = hex(a), B = hex(b), q = Math.round(Math.max(0, Math.min(1, k)) * 7) / 7;
+  return "#" + A.map((x, i) => Math.round(x + (B[i] - x) * q).toString(16).padStart(2, "0")).join("");
+};
+var C = {
+  // [day, night]
+  skill: ["#2f6fd6", "#6ea8ff"],
+  memory: ["#d9480f", "#ff9f43"],
+  agent: ["#2b8a93", "#5fd3dc"],
+  learn: ["#6d4bc4", "#b59cff"],
+  used: ["#8a857a", "#8f8a80"],
+  proof: ["#1f8a5b", "#4fd69a"],
+  old: ["#c9cfdb", "#2c3a55"],
+  new: ["#1d3a8a", "#dfe9ff"],
+  cold: ["#d8cfb8", "#4a4030"],
+  hot: ["#b35c00", "#ffcf5a"]
+};
+var LENSES = [
+  { id: "area", name: "Area", make: () => ({ fn: null, key: [] }) },
+  { id: "kind", name: "Kind", make: (d, k) => ({ fn: (t) => C[t.node.kind === "memory" ? "memory" : "skill"][k], key: [["skill", C.skill[k]], ["memory", C.memory[k]]] }) },
+  { id: "age", name: "Age", make: (d, k) => {
+    const ts = d.tracks.map((t) => t.node.timestamp ?? 0).filter(Boolean), t0 = Math.min(...ts), t1 = Math.max(...ts);
+    return { fn: (t) => ramp(C.old[k], C.new[k], ((t.node.timestamp ?? t0) - t0) / Math.max(1, t1 - t0)), key: [["long ago", C.old[k]], ["active now", C.new[k]]] };
+  } },
+  { id: "use", name: "Use", make: (d, k) => {
+    const m = Math.sqrt(Math.max(1, ...d.tracks.map((t) => t.node.useCount ?? 0)));
+    return { fn: (t) => t.node.useCount ? ramp(C.cold[k], C.hot[k], Math.sqrt(t.node.useCount) / m) : null, key: [["unused", null], ["used once", C.cold[k]], ["most used", C.hot[k]]] };
+  } },
+  { id: "origin", name: "Who made it", make: (d, k) => ({
+    fn: (t) => C[t.node.kind === "memory" ? "memory" : originOf(t.node)][k],
+    key: [["agent-made", C.agent[k]], ["taught (/learn)", C.learn[k]], ["installed", C.used[k]], ["memory", C.memory[k]]]
+  }) },
+  { id: "proven", name: "Proven", make: (d, k) => ({ fn: (t) => PROOF.test(t.id) ? C.proof[k] : null, key: [["receipts, gates, qualification", C.proof[k]]] }) }
+];
+var fitTime = (A, ms) => {
+  const r = A.region, h = A.graph.byId.get("f:" + A.graph.root.children[0]?.feel), R = h ? Math.hypot(h.x, h.y) : A.graph.R4;
+  const T = 104, B = 74, s = Math.max(0.05, Math.min((r.w / 2 - 78) / R, ((r.h - T - B) / 2 - 22) / R));
+  A.flyCam({ x: 0, y: -(T - B) / 2 / s, s }, ms);
+};
+function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasRef, settled }) {
+  const canvas = useRef(null), rings = useRef(null), fitted = useRef(null);
   useEffect(() => {
-    const A = createAtlas({ canvas: canvas.current, onTap: (n) => onSelect(n ?? null) });
+    const A = createAtlas({ canvas: canvas.current, onTap: (n) => onSelect.current(n ?? null), onHold: (...a) => onHold.current(...a) });
     atlasRef.current = A;
     canvas.current.__atlas = A;
     return () => {
@@ -1961,9 +2133,15 @@ function Atlas({ data, mode, onSelect, selected, atlasRef, settled }) {
   useEffect(() => {
     const A = atlasRef.current;
     if (!A) return;
-    A.setTracks(data.tracks, data.org);
-    A.fitAll(600);
-  }, [data]);
+    A.setTracks(data.tracks, view === "time" ? data.timeOrg : data.org);
+    if (fitted.current !== view) {
+      fitted.current = view;
+      view === "time" ? fitTime(A, 600) : A.fitAll(600);
+    }
+  }, [data, view]);
+  useEffect(() => {
+    atlasRef.current?.setLens(lens);
+  }, [lens]);
   useEffect(() => {
     const A = atlasRef.current;
     if (!A) return;
@@ -1974,12 +2152,34 @@ function Atlas({ data, mode, onSelect, selected, atlasRef, settled }) {
       A.focus(selected.id);
     } else {
       A.setLinks(null);
-      A.setLit(null);
+      A.setLit(lit);
     }
-  }, [selected, data]);
-  return jsx("canvas", { ref: canvas, style: { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", touchAction: "none" } });
+  }, [selected, data, lit]);
+  useEffect(() => {
+    if (view !== "time") return;
+    let raf = 0, key = "";
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const A = atlasRef.current, svg = rings.current;
+      if (!A || !svg) return;
+      const o = A.screenOf("root"), s = A.cam.s, R = A.graph.timeRings ?? [], k = `${o?.x}|${o?.y}|${s}|${R.length}|${mode}`;
+      if (!o || k === key) return;
+      key = k;
+      const c = THEMES[mode].mute;
+      svg.innerHTML = R.map(({ r, label }) => `<circle cx="${o.x}" cy="${o.y}" r="${r * s}" fill="none" stroke="${c}" stroke-opacity=".28" stroke-dasharray="2 5"/><text x="${o.x}" y="${o.y - r * s - 4}" fill="${c}" font-size="10" text-anchor="middle" opacity=".8">${label}</text>`).join("");
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(raf);
+      if (rings.current) rings.current.innerHTML = "";
+    };
+  }, [view, mode]);
+  return [
+    jsx("canvas", { key: "c", ref: canvas, style: { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", touchAction: "none" } }),
+    jsx("svg", { key: "r", ref: rings, "data-testid": "time-rings", style: { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" } })
+  ];
 }
-function Card({ node, data, graph, onPick, th, mode }) {
+function Card({ node, data, graph, onPick, th, mode, narrow }) {
   const n = node.t.node, mem = n.kind === "memory";
   const card = mem ? (graph.memory ?? []).find((m) => m.title === n.label && (m.timestamp ?? null) === (n.timestamp ?? null)) ?? (graph.memory ?? []).find((m) => m.title === n.label) : null;
   const detail = useQuery({ queryKey: [ID, "node", n.id], queryFn: () => rest(`/node?id=${encodeURIComponent(n.id)}`), enabled: !mem, staleTime: 6e4 });
@@ -1987,12 +2187,11 @@ function Card({ node, data, graph, onPick, th, mode }) {
   const byId = new Map(data.tracks.map((t) => [t.id, t]));
   const G = data.org.byId[node.t.gid];
   const muted = { color: th.mute, fontSize: 12 };
-  return jsxs("div", { style: {
+  const place = narrow ? { left: 8, right: 8, bottom: 8, height: "46%" } : { right: 12, top: 44, bottom: 12, width: 320 };
+  return jsxs("div", { "data-testid": "card", style: {
     position: "absolute",
-    right: 12,
-    top: 44,
-    bottom: 12,
-    width: 320,
+    ...place,
+    zIndex: 3,
     overflow: "auto",
     padding: 14,
     borderRadius: 10,
@@ -2003,12 +2202,15 @@ function Card({ node, data, graph, onPick, th, mode }) {
     jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
       jsx("span", { style: { flex: "none", width: 10, height: 10, borderRadius: mem ? 2 : 10, transform: mem ? "rotate(45deg)" : "", background: mode === "light" ? G?.color : G?.night } }),
       jsx("strong", { style: { fontSize: 15, wordBreak: "break-word" }, children: n.label }),
-      n.pinned ? jsx("span", { title: "pinned", children: "\u{1F4CC}" }) : null
+      n.pinned ? jsx("span", { title: "pinned", children: "\u{1F4CC}" }) : null,
+      PROOF.test(n.id) ? jsx("span", { title: "a proof skill (receipts, gates, qualification)", style: { ...muted, border: `1px solid ${th.line}`, borderRadius: 99, padding: "0 6px" }, children: "proven" }) : null
     ] }),
-    jsx("div", { style: muted, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null, node.t.origin, mem ? null : `${n.useCount ?? 0} uses`, fmtDate(n.timestamp)].filter(Boolean).join(" \xB7 ") }),
+    jsx("div", { style: muted, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null, node.t.origin, mem ? null : `${n.useCount ?? 0} uses`].filter(Boolean).join(" \xB7 ") }),
+    jsx("div", { style: muted, children: mem ? `saved ${fmtDate(n.timestamp)}` : `learned ${fmtDate(n.createdAt ?? n.timestamp)} \xB7 last active ${fmtDate(n.timestamp)}` }),
+    n.description ? jsx("div", { style: { fontSize: 13, margin: "10px 0 0", lineHeight: 1.4 }, children: n.description }) : null,
     jsx("pre", {
-      style: { whiteSpace: "pre-wrap", fontSize: 12, lineHeight: 1.45, margin: "12px 0", maxHeight: 340, overflow: "auto", fontFamily: "inherit" },
-      children: mem ? card?.body ?? n.label : detail.isLoading ? "loading\u2026" : detail.data?.content ? detail.data.content.slice(0, 4e3) : "(no preview: enable the plugin's backend)"
+      style: { whiteSpace: "pre-wrap", fontSize: 12, lineHeight: 1.45, margin: "12px 0", maxHeight: 340, overflow: "auto", fontFamily: "inherit", color: mem ? "inherit" : th.mute },
+      children: mem ? card?.body ?? n.label : detail.isLoading ? "loading\u2026" : detail.data?.content ? detail.data.content.replace(/^---\n[\s\S]*?\n---\n*/, "").slice(0, 4e3) : "(no preview: enable the plugin's backend)"
     }),
     rel.length ? jsx("div", { style: { ...muted, margin: "8px 0 4px" }, children: `Linked (${rel.length})` }) : null,
     ...rel.slice(0, 40).map((id) => jsx("button", {
@@ -2019,55 +2221,225 @@ function Card({ node, data, graph, onPick, th, mode }) {
     }))
   ] });
 }
+function sinceOf(data, seen) {
+  if (!seen) return null;
+  const fresh = data.tracks.filter((t) => t.born > seen), used = data.tracks.filter((t) => t.born <= seen && (t.node.timestamp ?? 0) > seen);
+  return fresh.length + used.length ? { fresh, used, ids: [...fresh, ...used].map((t) => t.id) } : null;
+}
 function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
-  const th = THEMES[mode];
-  const q = useQuery({ queryKey: [ID, "graph"], queryFn: () => rest("/graph"), staleTime: 3e4 });
+  const th = THEMES[mode], night = mode === "light" ? 0 : 1;
+  const q = useQuery({ queryKey: [ID, "graph"], queryFn: () => rest("/graph"), staleTime: 15e3, refetchInterval: 2e4 });
   const data = useMemo(() => q.data ? toAtlas(q.data) : null, [q.data]);
   const [sel, setSel] = useState(null);
-  const atlas = useRef(null);
+  const [view, setViewState] = useState("purpose");
+  const [lensId, setLensId] = useState("area");
+  const [areas, setAreas] = useState(() => /* @__PURE__ */ new Set());
+  const [since, setSince] = useState(false);
+  const [replay, setReplay] = useState(null);
+  const [peek, setPeek] = useState(null);
+  const [pulse, setPulse] = useState(null);
+  const [narrow, setNarrow] = useState(narrowQ);
+  const atlas = useRef(null), box = useRef(null), prev = useRef(null);
+  const seen = useMemo(() => {
+    const v = Number(globalThis.localStorage?.getItem(SEEN_KEY));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  }, []);
+  useEffect(() => () => globalThis.localStorage?.setItem(SEEN_KEY, String(Math.floor(Date.now() / 1e3))), []);
+  useEffect(() => {
+    const m = globalThis.matchMedia?.("(max-width: 600px)");
+    const f = () => setNarrow(m.matches);
+    m?.addEventListener("change", f);
+    return () => m?.removeEventListener("change", f);
+  }, []);
+  const delta = useMemo(() => data ? sinceOf(data, seen) : null, [data, seen]);
+  const span = useMemo(() => {
+    if (!data?.tracks.length) return null;
+    const b = data.tracks.map((t) => t.born).filter(Boolean);
+    return [Math.min(...b), Math.max(...b)];
+  }, [data]);
+  const lens = useMemo(() => data ? LENSES.find((l) => l.id === lensId).make(data, night) : { fn: null, key: [] }, [data, lensId, night]);
+  useEffect(() => {
+    if (!data) return;
+    const was = prev.current;
+    prev.current = new Map(data.tracks.map((t2) => [t2.id, `${t2.node.timestamp}|${t2.node.useCount}`]));
+    if (!was) return;
+    const hot = data.tracks.filter((t2) => was.get(t2.id) !== prev.current.get(t2.id));
+    if (!hot.length) return;
+    const t = hot.sort((a2, b2) => (b2.node.timestamp ?? 0) - (a2.node.timestamp ?? 0))[0];
+    setPulse({ t, n: hot.length });
+    atlas.current?.setGlow(t.gid);
+    const a = setTimeout(() => atlas.current?.setGlow(null), 1600), b = setTimeout(() => setPulse(null), 5e3);
+    return () => {
+      clearTimeout(a);
+      clearTimeout(b);
+    };
+  }, [data]);
+  useEffect(() => {
+    if (!replay?.playing || !span) return;
+    let raf = 0;
+    const t0 = performance.now(), from = replay.t >= span[1] ? span[0] : replay.t, ms = 12e3 * (span[1] - from) / Math.max(1, span[1] - span[0]);
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / Math.max(ms, 1));
+      setReplay({ t: from + (span[1] - from) * k, playing: k < 1 });
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [replay?.playing, span]);
+  const lit = useMemo(() => {
+    if (!data) return null;
+    let xs = data.tracks;
+    if (areas.size) xs = xs.filter((t) => areas.has(t.gid));
+    if (since && delta) {
+      const s = new Set(delta.ids);
+      xs = xs.filter((t) => s.has(t.id));
+    }
+    if (replay) xs = xs.filter((t) => t.born <= replay.t);
+    return xs.length === data.tracks.length && !replay ? null : xs.map((t) => t.id);
+  }, [data, areas, since, delta, replay?.t]);
+  const setView = (v) => {
+    setSel(null);
+    setViewState(v);
+    setLensId(v === "time" ? "kind" : "area");
+  };
+  const toggleArea = (id) => setAreas((s) => {
+    const n = new Set(s);
+    n.has(id) ? n.delete(id) : n.add(id);
+    return n;
+  });
   const pick = (id) => setSel(atlas.current?.graph.byId.get(id) ?? null);
-  const onSelect = (n) => {
+  const onSelect = useRef(null), onHold = useRef(null);
+  onSelect.current = (n) => {
     if (!n || n.level === 0) {
       setSel(null);
+      if (n) setAreas(/* @__PURE__ */ new Set());
       atlas.current?.fitAll(600);
     } else if (n.level === 4) setSel(n);
-    else {
+    else if (n.level === 1) {
+      setSel(null);
+      toggleArea(n.feel);
+      atlas.current?.focus(n.id);
+    } else {
       setSel(null);
       atlas.current?.focus(n.id);
     }
   };
-  const pill = { display: "flex", alignItems: "center", gap: 5, fontSize: 11, padding: "2px 8px", borderRadius: 99, border: `1px solid ${th.line}`, background: "none", color: "inherit", cursor: "pointer" };
-  const top = jsxs("div", { key: "t", style: { position: "absolute", right: 10, top: 8, display: "flex", gap: 6, zIndex: 2 }, children: [
+  const peeked = useRef(null);
+  onHold.current = (phase, n, x, y) => {
+    const r = box.current?.getBoundingClientRect();
+    if ((phase === "fire" || phase === "move") && n?.level === 4 && r) {
+      peeked.current = n;
+      setPeek({ n, x: x - r.left, y: y - r.top, w: r.width });
+    } else if (phase === "end") {
+      const m = n?.level === 4 ? n : peeked.current;
+      peeked.current = null;
+      setPeek(null);
+      if (m) setSel(m);
+    } else if (phase === "cancel") {
+      peeked.current = null;
+      setPeek(null);
+    }
+  };
+  const pill = { display: "flex", alignItems: "center", gap: 5, fontSize: 11, padding: "2px 8px", borderRadius: 99, border: `1px solid ${th.line}`, background: "none", color: "inherit", cursor: "pointer", whiteSpace: "nowrap" };
+  const on = (b) => b ? { ...pill, background: th.ink, color: th.bg, borderColor: th.ink } : pill;
+  const top = jsxs("div", { key: "t", style: { position: "absolute", right: 10, top: 8, display: "flex", gap: 6, zIndex: 4 }, children: [
+    jsx("button", { "aria-label": "Refresh", title: "Refresh", onClick: () => {
+      setSel(null);
+      q.refetch();
+    }, style: pill, children: "\u21BB" }),
     jsx("button", { "aria-label": `Switch to ${mode === "dark" ? "light" : "dark"} map`, onClick: () => setMode(mode === "dark" ? "light" : "dark"), style: pill, children: mode === "dark" ? "\u2600" : "\u263E" }),
     jsx("button", { "aria-label": "Close Memory Atlas", onClick: onClose, style: { ...pill, fontSize: 13 }, children: "\u2715" })
   ] });
   let body;
-  if (q.isLoading) body = jsx("div", { key: "s", style: { display: "grid", placeItems: "center", height: "100%" }, children: jsx(GlyphSpinner, {}) });
+  if (q.isLoading && !q.data) body = jsx("div", { key: "s", style: { display: "grid", placeItems: "center", height: "100%" }, children: jsx(GlyphSpinner, {}) });
   else if (q.error || !data) body = jsx(EmptyState, { key: "e", title: "Memory Atlas can't reach its backend", description: `Add "${ID}" to plugins.enabled in config.yaml and restart the gateway. (${q.error?.message ?? "no data"})` });
   else if (!data.tracks.length) body = jsx(EmptyState, { key: "e", title: "Nothing learned yet", description: "Skills the agent makes or uses, and the memories it keeps, appear here." });
-  else body = [
-    jsx(Atlas, { key: "a", data, mode, selected: sel, onSelect, atlasRef: atlas, settled }),
-    jsxs("div", { key: "l", style: { position: "absolute", left: 14, top: 10, maxWidth: 280, pointerEvents: "none" }, children: [
-      jsxs("div", { style: { fontWeight: 600, fontSize: 14 }, children: ["Memory Atlas ", jsx("span", { style: { color: th.mute, fontWeight: 400 }, children: data.tracks.length })] }),
-      jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8, pointerEvents: "auto" }, children: data.groups.map((G) => jsxs("button", {
-        key: G.id,
-        onClick: () => {
-          setSel(null);
-          atlas.current?.focus("f:" + G.id);
-        },
-        style: pill,
-        children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: mode === "light" ? G.color : G.night } }), `${G.name} ${G.count}`]
-      })) }),
-      jsx("div", { style: { fontSize: 11, color: th.mute, marginTop: 8 }, children: "ring 2 = name family \xB7 ring 3 = origin \xB7 outward = newer \xB7 ringed dot = agent-made" })
-    ] }),
-    jsx("div", { key: "r", style: { position: "absolute", left: 12, bottom: 12 }, children: jsx("button", { style: pill, onClick: () => {
-      setSel(null);
-      atlas.current?.fitAll(600);
-      q.refetch();
-    }, children: "Refresh" }) }),
-    sel ? jsx(Card, { key: "c", node: sel, data, graph: q.data, onPick: pick, th, mode }) : null
-  ];
-  return jsxs("div", { "data-testid": "memory-atlas", style: { position: "relative", height, minHeight: 0, overflow: "hidden", background: th.bg, color: th.ink, colorScheme: mode }, children: [body, top].flat() });
+  else {
+    const N = data.tracks.length, shown = lit ? lit.length : N, V = VIEWS.find((v) => v.id === view);
+    const peekText = peek && (peek.n.t.node.description || (peek.n.t.node.kind === "memory" ? peek.n.t.node.label : ""));
+    body = [
+      jsx(Atlas, { key: "a", data, view, mode, lens: lens.fn, lit, selected: sel, onSelect, onHold, atlasRef: atlas, settled }),
+      jsxs("div", { key: "l", style: { position: "absolute", left: 14, top: 10, right: 110, maxWidth: 560, pointerEvents: "none", zIndex: 2 }, children: [
+        jsxs("div", { style: { fontWeight: 600, fontSize: 14 }, children: ["Memory Atlas ", jsx("span", { "data-testid": "count", style: { color: th.mute, fontWeight: 400 }, children: shown === N ? N : `${shown} of ${N}` })] }),
+        jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8, pointerEvents: "auto" }, children: data.groups.map((G) => jsxs("button", {
+          key: G.id,
+          "data-area": G.id,
+          title: G.ask,
+          "aria-pressed": areas.has(G.id),
+          onClick: () => {
+            setSel(null);
+            toggleArea(G.id);
+          },
+          style: { ...pill, opacity: areas.size && !areas.has(G.id) ? 0.45 : 1, borderColor: areas.has(G.id) ? night ? G.night : G.color : th.line },
+          children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: mode === "light" ? G.color : G.night } }), `${G.name} ${G.count}`]
+        })) }),
+        delta ? jsx("button", {
+          "data-testid": "since",
+          onClick: () => {
+            setSince((v) => !v);
+            if (!since) atlas.current?.flyToIds(delta.ids, 700);
+          },
+          style: { ...on(since), marginTop: 8, pointerEvents: "auto", fontSize: 12 },
+          children: `\u2726 Since you last looked: +${delta.fresh.length} new \xB7 ${delta.used.length} used`
+        }) : null,
+        pulse ? jsx("div", {
+          "data-testid": "pulse",
+          style: { ...pill, cursor: "default", marginTop: 6, width: "fit-content", background: th.panel },
+          children: `\u25CF just used: ${pulse.t.title}${pulse.n > 1 ? ` (+${pulse.n - 1})` : ""}`
+        }) : null
+      ] }),
+      // bottom bar: view (moves dots), colour (recolours in place), watch it learn
+      sel && narrow ? null : jsxs("div", { key: "b", style: { position: "absolute", left: 12, right: sel ? 344 : 12, bottom: 12, display: "flex", flexDirection: "column", gap: 6, zIndex: 2 }, children: [
+        lens.key.length ? jsx("div", { "data-testid": "lens-key", style: { display: "flex", gap: 10, flexWrap: "wrap", fontSize: 11, color: th.mute }, children: lens.key.map(([k, c]) => jsxs("span", { key: k, style: { display: "flex", alignItems: "center", gap: 4 }, children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: c ?? th.line } }), k] })) }) : null,
+        jsx("div", { style: { fontSize: 11, color: th.mute }, children: V.hint }),
+        replay ? jsxs("div", { "data-testid": "replay", style: { display: "flex", alignItems: "center", gap: 8 }, children: [
+          jsx("button", { "aria-label": replay.playing ? "Pause" : "Play", style: pill, onClick: () => setReplay((r) => ({ ...r, playing: !r.playing })), children: replay.playing ? "\u275A\u275A" : "\u25B6" }),
+          jsx("input", {
+            type: "range",
+            "aria-label": "Timeline",
+            min: span[0],
+            max: span[1],
+            step: 3600,
+            value: Math.round(replay.t),
+            style: { flex: 1, minWidth: 80, accentColor: th.ink },
+            onChange: (e) => setReplay({ t: +e.target.value, playing: false })
+          }),
+          jsx("span", { style: { fontSize: 12, minWidth: 92, fontVariantNumeric: "tabular-nums" }, children: fmtDate(replay.t) }),
+          jsx("button", { "aria-label": "Stop replay", style: pill, onClick: () => setReplay(null), children: "\u2715" })
+        ] }) : null,
+        jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", paddingBottom: 2 }, children: [
+          jsx("span", { style: { fontSize: 11, color: th.mute }, children: "View" }),
+          ...VIEWS.map((v) => jsx("button", { key: v.id, "data-view": v.id, "aria-pressed": view === v.id, onClick: () => setView(v.id), style: on(view === v.id), children: v.name })),
+          jsx("span", { style: { fontSize: 11, color: th.mute, marginLeft: 6 }, children: "Colour" }),
+          ...LENSES.map((l) => jsx("button", { key: l.id, "data-lens": l.id, "aria-pressed": lensId === l.id, onClick: () => setLensId(l.id), style: on(lensId === l.id), children: l.name })),
+          replay ? null : jsx("button", { "aria-label": "Watch it learn", onClick: () => {
+            setSel(null);
+            setReplay({ t: span[0], playing: true });
+          }, style: { ...pill, marginLeft: 6 }, children: "\u25B6 Watch it learn" })
+        ] })
+      ] }),
+      peek ? jsxs("div", { key: "h", "data-testid": "peek", style: {
+        position: "absolute",
+        left: Math.max(8, Math.min(peek.x - 130, peek.w - 268)),
+        top: Math.max(8, peek.y - 190),
+        width: 260,
+        padding: 10,
+        borderRadius: 10,
+        background: th.panel,
+        border: `1px solid ${th.line}`,
+        backdropFilter: "blur(8px)",
+        pointerEvents: "none",
+        zIndex: 5
+      }, children: [
+        jsx("strong", { style: { fontSize: 13 }, children: peek.n.t.title }),
+        jsx("div", { style: { fontSize: 11, color: th.mute }, children: [data.org.byId[peek.n.t.gid]?.name, peek.n.t.a[1], peek.n.t.origin].join(" \xB7 ") }),
+        peekText ? jsx("div", { style: { fontSize: 12, marginTop: 6, lineHeight: 1.35 }, children: peekText.slice(0, 220) }) : null,
+        jsx("div", { style: { fontSize: 10, color: th.mute, marginTop: 6 }, children: "let go to open" })
+      ] }) : null,
+      sel ? jsx(Card, { key: "c", node: sel, data, graph: q.data, onPick: pick, th, mode, narrow }) : null
+    ];
+  }
+  return jsxs("div", { ref: box, "data-testid": "memory-atlas", style: { position: "relative", height, minHeight: 0, overflow: "hidden", background: th.bg, color: th.ink, colorScheme: mode }, children: [body, top].flat() });
 }
 function Popup() {
   const open = useOpen();
@@ -2076,7 +2448,7 @@ function Popup() {
     setModeState(m);
     globalThis.localStorage?.setItem(THEME_KEY, m);
   };
-  const inset = "calc(var(--titlebar-height, 38px) + 0.875rem)";
+  const inset = narrowQ() ? "8px" : "calc(var(--titlebar-height, 38px) + 0.875rem)";
   const height = `calc(100vh - 2 * ${inset})`;
   const [settled, setSettled] = useState(0);
   useEffect(() => {
@@ -2134,7 +2506,9 @@ var plugin_default = {
 };
 export {
   AtlasView,
+  LENSES,
   Popup,
+  VIEWS,
   plugin_default as default,
   setOpen
 };

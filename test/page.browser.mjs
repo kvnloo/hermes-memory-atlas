@@ -11,8 +11,15 @@ await mkdir(join(dist, "shots"), { recursive: true });
 const fail = []; const ok = (c, m) => { console.log(c ? "ok  " : "FAIL", m); if (!c) fail.push(m); };
 const shot = (p, name) => p.screenshot({ path: join(dist, "shots", name + ".png") });
 const want = JSON.parse(await readFile(join(dist, "graph.json"), "utf8")).nodes.length;
+const G0 = JSON.parse(await readFile(join(dist, "graph.json"), "utf8"));
+// "since you last looked": pretend the map was last closed just before the 15 most recently active nodes
+const seenAt = [...G0.nodes].map((x) => x.timestamp ?? 0).sort((a, b) => b - a)[15] + 1;
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
+await p.addInitScript((v) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("memory-atlas.seen", String(v)); sessionStorage.setItem("seeded", "1"); } globalThis.__refetchMs = 1500; }, seenAt);
+// live pulse: from the third fetch on, the graph reports one skill used just now
+let fetches = 0;
+await p.route("**/graph.json", async (r) => { fetches++; const g = structuredClone(G0); if (fetches > 2) { const n = g.nodes.find((x) => x.id === "github") ?? g.nodes.find((x) => x.kind !== "memory"); n.useCount = (n.useCount ?? 0) + 1; n.timestamp = Math.floor(Date.now() / 1000); } await r.fulfill({ json: g }); });
 const errs = []; p.on("pageerror", (e) => errs.push(e.message));
 await p.goto(`${base}/index.html`);
 const popup = p.locator("[role=dialog][aria-label='Memory Atlas']");
@@ -46,8 +53,10 @@ ok(!!card, `tap opened card: ${card}`);
 await shot(p, "dark-selected");
 
 await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+await p.evaluate((v) => localStorage.setItem("memory-atlas.seen", String(v)), seenAt); // closing stamped "now"; look back again
 await p.getByRole("button", { name: "Memory Atlas" }).click(); await p.waitForSelector("[data-testid=memory-atlas] canvas"); await p.waitForTimeout(1500);
 f0 = await fitted(); ok(f0.buf && f0.span > 0.8, `map fitted on reopen ${JSON.stringify(f0)}`);
+await magic(p, "desktop");
 // Esc closes; backdrop click closes; the palette command reopens
 await p.keyboard.press("Escape"); await p.waitForTimeout(200);
 ok(!(await popup.count()), "Esc closes");
@@ -65,5 +74,90 @@ ok(bg2 === "rgb(244, 242, 237)", `light choice persisted (${bg2})`);
 await p.getByRole("button", { name: "Close Memory Atlas" }).click();
 ok(!(await popup.count()), "X closes");
 ok(!errs.length, `no page errors ${errs.join(" | ")}`);
+
+// a phone (390 px, touch): same map, the card becomes a bottom sheet
+const m = await b.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+const merrs = []; m.on("pageerror", (e) => merrs.push(e.message));
+await m.goto(`${base}/index.html`); // first visit: nothing to compare against, so no "since" banner
+await m.getByRole("button", { name: "Memory Atlas" }).click(); await m.waitForSelector("[data-testid=memory-atlas] canvas"); await m.waitForTimeout(1800);
+const mv = await m.evaluate(() => { const r = document.querySelector("[data-testid=memory-atlas]").getBoundingClientRect(); const over = [...document.querySelectorAll("[data-testid=memory-atlas] button")].filter((e) => { const b = e.getBoundingClientRect(); return b.width && (b.right > r.right + 1 || b.left < r.left - 1) && getComputedStyle(e.parentElement).overflowX !== "auto"; }).length; return { w: r.width, over }; });
+ok(mv.w <= 390 && mv.over === 0, `phone: popup fits 390px, no control spills out (${JSON.stringify(mv)})`);
+ok(!(await m.getByTestId("since").count()), "phone: a first visit shows no since-you-last-looked banner");
+await shot(m, "phone-overview");
+await magic(m, "phone");
+ok(!merrs.length, `phone: no page errors ${merrs.join(" | ")}`);
 await b.close(); srv.close();
 process.exit(fail.length ? 1 : 0);
+
+// The magic, on one open map: views, lenses, the map as the filter, since-you-last-looked, replay, hold-to-read, pulse.
+async function magic(p, tag) {
+  const A = (f, a) => p.evaluate(`(${f})(document.querySelector("[data-testid=memory-atlas] canvas").__atlas, ${JSON.stringify(a ?? null)})`);
+  const count = () => p.getByTestId("count").textContent();
+  const total = await A((A) => A.graph.leaves.length);
+  const tap = async (id) => { const xy = await p.evaluate((id) => { const c = document.querySelector("[data-testid=memory-atlas] canvas"), s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; }, id);
+    if (tag === "phone") await p.touchscreen.tap(xy.x, xy.y); else await p.mouse.click(xy.x, xy.y); };
+  const dimmed = () => A((A) => A.graph.leaves.filter((n) => n.target < 1).length);
+
+  if (tag === "desktop") {
+    // since you last looked: the 15 most recently active, lit in place
+    const since = p.getByTestId("since");
+    ok(await since.count(), `${tag}: since-you-last-looked shows (${await since.textContent().catch(() => "")})`);
+    await since.click(); await p.waitForTimeout(900);
+    const c = await count(); ok(/^\d+ of \d+$/.test(c) && +c.split(" ")[0] >= 15, `${tag}: since lights what changed (${c})`);
+    await shot(p, "since"); await since.click(); await p.waitForTimeout(300);
+  }
+  // the legend is the filter: one wedge stays lit, the rest dims where it is (nothing moves)
+  const before = await A((A) => A.graph.leaves.map((n) => [n.x, n.y]));
+  const chip = p.locator("[data-area=craft]"), want = +(await chip.textContent()).match(/\d+$/)[0];
+  await chip.click(); await p.waitForTimeout(700);
+  ok((await count()) === `${want} of ${total}` && (await dimmed()) === total - want, `${tag}: Craft filter -> ${await count()}, ${await dimmed()} dimmed`);
+  const after = await A((A) => A.graph.leaves.map((n) => [n.x, n.y]));
+  ok(JSON.stringify(before) === JSON.stringify(after), `${tag}: filtering dims in place, no dot moves`);
+  await shot(p, `${tag}-filter`);
+  await chip.click(); await p.waitForTimeout(300);
+  // the map is the filter too: tap a wedge's hub
+  if (tag === "desktop") { await A((A) => A.fitAll(0)); await p.waitForTimeout(400); await tap("f:think"); await p.waitForTimeout(900);
+    ok((await p.locator("[data-area=think]").getAttribute("aria-pressed")) === "true", `${tag}: tapping the Think wedge on the map filters to it (${await count()})`);
+    await p.locator("[data-area=think]").click(); await A((A) => A.fitAll(0)); await p.waitForTimeout(400); }
+  // lenses recolour, keyed
+  for (const l of ["kind", "use", "origin", "proven"]) { await p.locator(`[data-lens=${l}]`).click(); await p.waitForTimeout(500);
+    ok(await p.getByTestId("lens-key").count(), `${tag}: ${l} lens shows its key`); if (tag === "desktop" || l === "use") await shot(p, `${tag}-lens-${l}`); }
+  await p.locator("[data-lens=area]").click();
+  // Time: the star map's axis as a view
+  await p.locator("[data-view=time]").click(); await p.waitForTimeout(1800);
+  const tv = await A((A) => { const L = A.graph.leaves.filter((n) => n.t.node.timestamp).sort((a, b) => a.t.node.timestamp - b.t.node.timestamp), r = (n) => Math.hypot(n.x, n.y), q = Math.floor(L.length / 4);
+    return { inner: r(L[q]), outer: r(L[L.length - q]), rings: document.querySelectorAll("[data-testid=time-rings] circle").length }; });
+  ok(tv.inner < tv.outer && tv.rings >= 2, `${tag}: Time view puts older inside newer, ${tv.rings} date rings (${JSON.stringify(tv)})`);
+  ok((await p.locator("[data-lens=kind]").getAttribute("aria-pressed")) === "true", `${tag}: Time view colours skills vs memories like the star map`);
+  await shot(p, `${tag}-time`);
+  await p.locator("[data-view=purpose]").click(); await p.waitForTimeout(1500);
+  // watch it learn
+  await p.getByRole("button", { name: "Watch it learn" }).click(); await p.waitForTimeout(4000);
+  const mid = await count(); ok(/^\d+ of \d+$/.test(mid) && +mid.split(" ")[0] < total, `${tag}: replay mid-way lights only what existed (${mid})`);
+  await shot(p, `${tag}-replay`);
+  await p.waitForTimeout(9500);
+  ok((await count()) === String(total), `${tag}: replay ends with everything lit (${await count()})`);
+  await p.getByRole("button", { name: "Stop replay" }).click();
+  if (tag === "desktop") {
+    // hold to read: press on a dot, a card follows the loupe; let go to open it
+    const id = await A((A) => { const L = A.graph.leaves.find((n) => n.t.node.description); A.focus(L.id, 0); return L.id; }); await p.waitForTimeout(400);
+    await A((A) => A.flyCam({ ...A.cam, s: 0.9 }, 0)); await p.waitForTimeout(400);
+    const xy = await p.evaluate((id) => { const c = document.querySelector("canvas"), s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; }, id);
+    await p.mouse.move(xy.x, xy.y); await p.mouse.down(); await p.waitForTimeout(800);
+    ok(await p.getByTestId("peek").count(), `${tag}: holding shows a reading card (${await p.getByTestId("peek").textContent().catch(() => "")})`);
+    await shot(p, "hold"); await p.mouse.up(); await p.waitForTimeout(600);
+    ok(await p.getByTestId("card").count(), `${tag}: letting go opens the full card`);
+    await shot(p, "hold-open");
+    await p.locator("[data-testid=memory-atlas] canvas").click({ position: { x: 5, y: 5 } }).catch(() => {});
+    // live pulse: the next refetch reports a skill used just now
+    await p.waitForSelector("[data-testid=pulse]", { timeout: 8000 }).catch(() => {});
+    ok(await p.getByTestId("pulse").count(), `${tag}: live pulse names the skill just used (${await p.getByTestId("pulse").textContent().catch(() => "")})`);
+    await shot(p, "pulse");
+  } else {
+    const leaf = await A((A) => { const L = A.graph.leaves.find((n) => n.t.node.description); A.focus(L.id, 0); return L.id; }); await p.waitForTimeout(600);
+    await tap(leaf); await p.waitForTimeout(900);
+    const cb = await p.getByTestId("card").boundingBox().catch(() => null);
+    ok(cb && cb.width <= 390 && cb.y > 300, `${tag}: tapping a dot opens a bottom sheet (${JSON.stringify(cb)})`);
+    await shot(p, "phone-card");
+  }
+}

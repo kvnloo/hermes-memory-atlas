@@ -77,7 +77,7 @@ test('Memory Atlas opens as a popup over Hermes desktop and draws the learning g
     await star.click({ timeout: 30_000 })
     const popup = page.getByRole('dialog', { name: 'Memory Atlas' })
     const root = popup.getByTestId('memory-atlas')
-    await root.waitFor({ timeout: 60_000 })
+    await root.locator('canvas').waitFor({ timeout: 90_000 }) // a cold gateway can take a while on its first /graph
     await page.waitForTimeout(2500)
     fs.mkdirSync(SHOTS, { recursive: true })
     await page.screenshot({ path: path.join(SHOTS, 'desktop-overview.png') })
@@ -94,12 +94,37 @@ test('Memory Atlas opens as a popup over Hermes desktop and draws the learning g
     const leaves = await page.evaluate(() => [...(document.querySelector('[data-testid=memory-atlas] canvas') as any).__atlas.graph.byId.values()].filter((n: any) => n.level === 4).length)
     expect(leaves).toBeGreaterThan(SEED ? 10 : 0)
 
-    // fly through a few areas from the legend, like a viewer would
-    for (const name of [/^Memory \d/, /^Software development \d/, /^Creative \d/]) {
-      const pill = root.getByRole('button', { name })
-      if (await pill.count()) { await pill.first().click(); await page.waitForTimeout(1600) }
-    }
-    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height - 40).catch(() => undefined)
+    // the magic tour, like a viewer would: the legend filters in place, lenses recolour, Time is the star map's axis,
+    // the map replays how it learned, and a held dot reads itself
+    const count = () => root.getByTestId('count').textContent()
+    await root.locator('[data-area=craft]').click(); await page.waitForTimeout(1600)
+    expect(await count()).toMatch(/^\d+ of \d+$/)
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-real-filter.png') })
+    await root.locator('[data-area=craft]').click(); await page.waitForTimeout(600)
+    for (const l of ['use', 'origin', 'proven']) { await root.locator(`[data-lens=${l}]`).click(); await page.waitForTimeout(1400) }
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-real-lens.png') })
+    await root.locator('[data-lens=area]').click()
+    await root.locator('[data-view=time]').click(); await page.waitForTimeout(2600)
+    expect(await root.locator('[data-testid=time-rings] circle').count()).toBeGreaterThanOrEqual(SEED ? 1 : 0)
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-real-time.png') })
+    await root.locator('[data-view=purpose]').click(); await page.waitForTimeout(1800)
+    await root.getByRole('button', { name: 'Watch it learn' }).click(); await page.waitForTimeout(5000)
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-real-replay.png') })
+    await page.waitForTimeout(8500)
+    expect(await count()).toMatch(/^\d+$/) // the replay ends with everything lit
+    await root.getByRole('button', { name: 'Stop replay' }).click(); await page.waitForTimeout(600)
+    const held = await page.evaluate(() => { const A = (document.querySelector('[data-testid=memory-atlas] canvas') as any).__atlas
+      const L = A.graph.leaves.find((n: any) => n.t.node.description) ?? A.graph.leaves[0]; A.focus(L.id, 0); return L.id })
+    await page.waitForTimeout(500) // the focus jump lands on the next frame; then zoom out so the loupe has dots to spread
+    await page.evaluate(() => { const A = (document.querySelector('[data-testid=memory-atlas] canvas') as any).__atlas; A.flyCam({ ...A.cam, s: 0.9 }, 0) })
+    await page.waitForTimeout(900)
+    const hp = await page.evaluate((id: string) => { const c = document.querySelector('[data-testid=memory-atlas] canvas') as any, s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y } }, held)
+    await page.mouse.move(hp.x, hp.y); await page.mouse.down(); await page.waitForTimeout(700)
+    await page.mouse.move(hp.x + 18, hp.y + 6, { steps: 20 }); await page.waitForTimeout(500)
+    await expect(root.getByTestId('peek')).toHaveCount(1)
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-real-hold.png') })
+    await page.mouse.up(); await page.waitForTimeout(1500)
+    await expect(root.getByTestId('card')).toHaveCount(1)
     await root.getByRole('button', { name: 'Refresh' }).click(); await page.waitForTimeout(1500)
 
     // tap the busiest skill's dot like a user, expect its card with SKILL.md text from the backend
@@ -123,7 +148,7 @@ test('Memory Atlas opens as a popup over Hermes desktop and draws the learning g
     await expect(popup).toHaveCount(0)
     await page.waitForTimeout(1000)
     await page.screenshot({ path: path.join(SHOTS, 'desktop-closed.png') })
-    await star.click(); await root.waitFor(); await page.waitForTimeout(2000)
+    await star.click(); await root.locator('canvas').waitFor({ timeout: 60_000 }); await page.waitForTimeout(2000)
     expect(await fitted()).toMatchObject({ buf: true }); expect((await fitted()).span).toBeGreaterThan(0.8) // and again on reopen
     await root.getByRole('button', { name: 'Close Memory Atlas' }).click()
     await expect(popup).toHaveCount(0)
