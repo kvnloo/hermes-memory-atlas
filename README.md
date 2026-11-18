@@ -8,20 +8,23 @@ It opens the way the star map does: a popup over the app (the host's own dialog:
 closes), from the ★ title-bar button or **Open Memory Atlas** in the command palette. Dark by default; the ☀/☾
 button switches the map and the choice sticks.
 
-**Purpose view** (default): direction means what a skill is *for*.
-- hub → **purpose wheel**: Think · Your apps · Craft · Build · Agents · Operate & secure · Research · Connect
-  (`src/taxonomy.js`). Order and colours are fixed. The order is the one of all 2,520 that puts the most
-  `related_skills` links in neighbouring wedges: 1.76× the random-order mean on a real 372-skill graph.
-- ring 2 → **name family** inside the wedge (one-offs share "more"); memories are filed **by subject**, in the
-  wedge of the skills they link to
-- ring 3 → **origin** (agent-made · /learn · installed), split only for big families
-- dots run oldest → newest outward; ringed dot = agent-made
+**Sort** (bottom-left, like Sound Atlas's Sort pill): one choice decides where every dot sits, what colour it is and
+what the chips filter by. Switching glides each dot to its new wedge, so you watch the same memories being refiled.
+Tap the pill for the menu, or hold it and slide onto a row, then let go. The chosen row's colour bleeds out of its
+coloured subtitle into the row.
 
-**Time view**: the built-in star map's axis in this map's style. Radius = last active (oldest at the core,
-newest at the rim, adaptive date rings); angle stays on the purpose wedge, so direction still means something.
+| Sort | ring 1 / chips | colour means |
+|---|---|---|
+| **Purpose** (default) | the purpose wheel: Think · Your apps · Craft · Build · Agents · Operate & secure · Research · Connect | what it's for (the wheel's fixed hues) |
+| **Time** | the star map's axis: radius = last active, adaptive date rings, angle on the purpose wedge; chips = Last day … Earlier | how recent: dim and far = long ago, white = just now |
+| **Use** | Never · Once · A few · Often · Constantly | warmth: cold grey ember → gold |
+| **Origin** | Agent-made · Taught (/learn) · Installed · Agent notes · About you | who put it there |
+| **Proof** | Proven (receipts, gates, qualification) · Unproven | green = it carries proof |
 
-**Colour** lenses recolour without moving anything: Area · Kind (blue skills, orange memories) · Age · Use ·
-Who made it · Proven (receipt/gate/qualification skills).
+Under every sort except Time, ring 2 is the purpose wedge and ring 3 the name family, so direction still reads.
+The purpose wheel's order is fixed (`src/taxonomy.js`): of all 2,520 orders, it puts the most `related_skills`
+links in neighbouring wedges, 1.76× the random-order mean on a real 372-skill graph. Memories are filed by subject,
+in the wedge of the skills they link to. Dots run oldest → newest outward; a ringed dot is agent-made.
 
 - **The map is the filter**: tap a wedge on the map or in the legend and the rest dims in place ("68 of 393")
 - **▶ Watch it learn**: replays the map lighting up in the order skills were first seen (scrubbable)
@@ -43,9 +46,9 @@ Then Capabilities → Plugins → switch **Memory Atlas** on.
 
 | path | what |
 |---|---|
-| `vendor/sound-atlas/` | `atlas.js`, `dance.js`, `taxonomy.js` copied from fframestudio (`SOURCE` = commit). Host hooks in `atlas.js` only: guarded browser globals, an `org.rows` option, an `org.place` re-placement hook (Time view), and a frame guard for an unmounted canvas. |
+| `vendor/sound-atlas/` | `atlas.js`, `dance.js`, `taxonomy.js` copied from fframestudio (`SOURCE` = commit). Host hooks in `atlas.js` only: guarded browser globals, an `org.rows` option, an `org.place` re-placement hook (Time sort), a frame guard for an unmounted canvas, style options (`stroke`, `famLabelS`, `node`, `declutter`), and a glow re-resolved after a refile. |
 | `src/taxonomy.js` | the purpose wheel and the skill classifier |
-| `src/memory-org.js` | learning graph → atlas rings; Time-view placement and date rings |
+| `src/memory-org.js` | learning graph → atlas rings; the five sorts (`makeSorts`); Time placement and date rings |
 | `src/plugin.js` | title-bar button, palette command and popup; built to `desktop/plugin.js` (`npm run build`) |
 | `dashboard/plugin_api.py` | `/api/plugins/memory-atlas/{graph,node}`: wraps the star map's own routes, adding each skill's description and first-seen date |
 
@@ -54,17 +57,17 @@ Then Capabilities → Plugins → switch **Memory Atlas** on.
 - `npm test`: adapter unit tests, plus a bundle guard (the desktop loader only resolves `@hermes/plugin-sdk`,
   `react`, `react/jsx-runtime`)
 - `npm run test:browser`: renders the popup in Chromium against `preview/dist/graph.json` (dump one with
-  `build_learning_graph()`; gitignored), with an SDK stub shaped like the host dialog. Drives every view, lens, filter, replay, hold, since and pulse on
+  `build_learning_graph()`; gitignored), with an SDK stub shaped like the host dialog. Drives every sort (tap and hold-and-slide), filter, replay, hold, since and pulse on
   desktop and at 390 px (touch)
 - `npm run test:desktop -- <hermes-agent checkout> [profile to seed]`: real Electron + real `hermes serve` on a
-  private Xvfb; installs the package, turns it on, opens the popup from the title bar, tours the filter, lenses, Time view, replay and hold-to-read, taps a dot. Set
+  private Xvfb; installs the package, turns it on, opens the popup from the title bar, tours the filter, the Sort menu, the Time sort, replay and hold-to-read, taps a dot. Set
   `MEMORY_ATLAS_VIDEO=<dir>` to record the run.
 
 ## Screens
 
 Real Hermes desktop (from `e2e/memory-atlas.desktop.spec.ts`), video: [docs/media/memory-atlas-magic.mp4](docs/media/memory-atlas-magic.mp4)
 
-| Map as filter (Craft) | Use lens | Time view | Hold to read |
+| Map as filter (Craft) | Sort: Use | Sort: Time | Hold to read |
 |---|---|---|---|
 | ![](docs/media/desktop-real-filter.png) | ![](docs/media/desktop-real-lens.png) | ![](docs/media/desktop-real-time.png) | ![](docs/media/desktop-real-hold.png) |
 

@@ -151,8 +151,9 @@ void main() {
 // dancing frame clears instead of filling ~3.5M device px twice before the first dot. Perf climb round 2 (Boat UHD 620,
 // 8 reps): dance 1% low 66.7 -> 33.4 ms, 0.1% low 83.3 -> 50 ms, 35 -> 56 fps, same pixels. ?c=nocssbg restores the fills.
 const CSSBG = !new URLSearchParams(globalThis.location?.search ?? "").get("c")?.split(",").includes("nocssbg");
-export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false, stroke = 1, famLabelS = 0.42, declutter = false }) {
+export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false, stroke = 1, famLabelS = 0.42, declutter = false, node = 1 }) {
   // host hooks (Memory Atlas): stroke scales every tree/link/ring width; famLabelS is the zoom at which family names appear;
+  // node scales the hub/family/style marks (not their hit radii);
   // declutter slides a feel name outward until it clears the names already drawn and keeps it inside the free map
   // Two layers: `layer` caches the static atlas (bands, edges, dots, nodes, labels) and is only
   // redrawn when the camera, data or an animation changes it; playback then costs one blit plus
@@ -694,7 +695,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
       const x = X(n), y = Y(n), c = colN(n), k = Math.max(s, 0.45), sel = n.id === focusId || n.id === hoverId;
       ctx.globalAlpha = a;
       if (n.level === 0) { ctx.fillStyle = P.ink; ctx.beginPath(); ctx.arc(0, 0, 7 / Math.max(s, 0.6), 0, TAU); ctx.fill(); continue; }
-      const r = (n.level === 1 ? 26 : n.level === 2 ? 11 : 7.5) / Math.min(k, 1.6) * Math.min(1, 0.55 + s);
+      const r = node * (n.level === 1 ? 26 : n.level === 2 ? 11 : 7.5) / Math.min(k, 1.6) * Math.min(1, 0.55 + s);
       ctx.fillStyle = P.bg; ctx.strokeStyle = c; ctx.lineWidth = stroke * (sel ? 3 : 1.8) / Math.min(k, 1.6);
       ctx.beginPath();
       if (n.level === 2) ctx.roundRect(x - r, y - r, r * 2, r * 2, r * 0.55); else ctx.arc(x, y, r, 0, TAU);
@@ -715,11 +716,12 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
       if (a * fade * k < 0.05) continue;
       let x = sx(n), y = sy(n);
       if (x < -120 || x > W + 120 || y < -40 || y > H + 40) { if (n.level === 1 && s >= 1.2) away.push(n); continue; }
+      if (fr && n.level > 1 && (y < fr.y + 6 || y > fr.y + fr.h - 6)) continue; // declutter: no family/style names under the chrome
       ctx.globalAlpha = a * fade * k;
       const ux = Math.cos(n.va), uy = Math.sin(n.va);
       if (n.level === 1) {
         ctx.font = "13px 'Archivo Black', sans-serif";
-        const str = n.name.toUpperCase(); let lx = x + ux * 38 * Math.min(1, 0.55 + s), ly = y + uy * 30 * Math.min(1, 0.55 + s);
+        const str = n.name.toUpperCase(); let lx = x + ux * (12 + 26 * node) * Math.min(1, 0.55 + s), ly = y + uy * (4 + 26 * node) * Math.min(1, 0.55 + s);
         if (fr && (ly < fr.y + 10 || ly > fr.y + fr.h - 10)) continue; // a name under the chips or the rail reads as clutter
         if (fr) {
           const w = ctx.measureText(str).width, al = Math.abs(ux) < 0.3 ? 0.5 : ux > 0 ? 0 : 1;
@@ -767,7 +769,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
     kick();
   }
   function drawGlow(P) {
-    const now = performance.now(), G = glow, f = G.f, sm = (x) => x * x * (3 - 2 * x);
+    const now = performance.now(), G = glow, f = g.byId.get("f:" + G.gid), sm = (x) => x * x * (3 - 2 * x);
     G.k = G.out ? Math.max(0, G.k0 * (1 - (now - G.out) / 480)) : Math.min(1, (now - G.t0) / 320);
     if (G.out && G.k <= 0) { glow = null; return; }
     if (!G.out) G.k0 = G.k;
@@ -780,7 +782,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
     const hr = 34 * px, hub = ctx.createRadialGradient(0, 0, 0, 0, 0, hr); hub.addColorStop(0, c); hub.addColorStop(1, "rgba(0,0,0,0)");
     ctx.globalAlpha = k * 0.45; ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(0, 0, hr, 0, TAU); ctx.fill();
     if (f) {
-      const nodes = subtree(f).map((id) => g.byId.get(id)), arms = nodes.filter((n) => n.level < 4), leaves = nodes.filter((n) => n.level === 4 && (n.al ?? 1) > 0.5);
+      const nodes = subtree(f).map((id) => g.byId.get(id)).filter(Boolean), arms = nodes.filter((n) => n.level < 4), leaves = nodes.filter((n) => n.level === 4 && (n.al ?? 1) > 0.5);
       // the arms take the light through a feathered radial edge, so the front has no hard line
       const fr = ctx.createRadialGradient(0, 0, Math.max(0, R - FE), 0, 0, R + 1); fr.addColorStop(0, c); fr.addColorStop(1, "rgba(0,0,0,0)");
       ctx.lineCap = "round"; ctx.strokeStyle = R > FE ? fr : c;

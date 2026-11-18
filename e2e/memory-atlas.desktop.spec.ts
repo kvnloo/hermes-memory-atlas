@@ -88,7 +88,7 @@ test('Memory Atlas opens as a popup over Hermes desktop and draws the learning g
     expect(fill.height).toBeGreaterThan(box.height * 0.9) // the map fills the host dialog, not a 0px body box
     const fitted = () => page.evaluate(() => { const c = document.querySelector('[data-testid=memory-atlas] canvas') as any, A = c.__atlas
       const xs = [...A.graph.byId.values()].filter((n: any) => n.level === 4).map((n: any) => A.screenOf(n.id).x)
-      return { buf: c.width === Math.round(c.clientWidth * devicePixelRatio), span: (Math.max(...xs) - Math.min(...xs)) / c.clientHeight } })
+      return { buf: c.width === Math.round(c.clientWidth * devicePixelRatio), span: (Math.max(...xs) - Math.min(...xs)) / Math.min(A.region.w, A.region.h) } }) // against the free map between the chips and the rail
     expect(await fitted()).toMatchObject({ buf: true }); expect((await fitted()).span).toBeGreaterThan(0.8) // fitted to the settled card
 
     const leaves = await page.evaluate(() => [...(document.querySelector('[data-testid=memory-atlas] canvas') as any).__atlas.graph.byId.values()].filter((n: any) => n.level === 4).length)
@@ -101,13 +101,16 @@ test('Memory Atlas opens as a popup over Hermes desktop and draws the learning g
     expect(await count()).toMatch(/^\d+ of \d+$/)
     await page.screenshot({ path: path.join(SHOTS, 'desktop-real-filter.png') })
     await root.locator('[data-area=craft]').click(); await page.waitForTimeout(600)
-    for (const l of ['use', 'origin', 'proven']) { await root.locator(`[data-lens=${l}]`).click(); await page.waitForTimeout(1400) }
+    const sortTo = async (id: string) => { await root.getByTestId('sort').click(); await page.waitForTimeout(500); await root.locator(`.ma-menu [data-sort=${id}]`).click(); await page.waitForTimeout(2200) }
+    await root.getByTestId('sort').click(); await page.waitForTimeout(600)
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-real-sort-menu.png') })
+    await root.locator('.ma-menu [data-sort=use]').click(); await page.waitForTimeout(2200)
+    expect(await root.getByTestId('sort-name').textContent()).toBe('Use')
     await page.screenshot({ path: path.join(SHOTS, 'desktop-real-lens.png') })
-    await root.locator('[data-lens=area]').click()
-    await root.locator('[data-view=time]').click(); await page.waitForTimeout(2600)
+    await sortTo('time')
     expect(await root.locator('[data-testid=time-rings] circle').count()).toBeGreaterThanOrEqual(SEED ? 1 : 0)
     await page.screenshot({ path: path.join(SHOTS, 'desktop-real-time.png') })
-    await root.locator('[data-view=purpose]').click(); await page.waitForTimeout(1800)
+    await sortTo('purpose')
     await root.getByRole('button', { name: 'Watch it learn' }).click(); await page.waitForTimeout(5000)
     await page.screenshot({ path: path.join(SHOTS, 'desktop-real-replay.png') })
     await page.waitForTimeout(8500)
@@ -137,7 +140,8 @@ test('Memory Atlas opens as a popup over Hermes desktop and draws the learning g
     const xy = await page.evaluate((id: string) => { const c = document.querySelector('[data-testid=memory-atlas] canvas') as any, s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y } }, id)
     await page.mouse.move(xy.x - 60, xy.y - 40); await page.mouse.move(xy.x, xy.y, { steps: 12 })
     await page.mouse.click(xy.x, xy.y)
-    await expect(root.locator('pre')).toContainText(/name:|#/, { timeout: 30_000 })
+    const cardBody = root.locator('[data-testid=card-body]') // the skill's markdown, rendered
+    await expect(cardBody).not.toContainText('loading', { timeout: 30_000 }); await expect(cardBody).toContainText(/[A-Za-z]{4,}/)
     await page.waitForTimeout(2000)
     await page.screenshot({ path: path.join(SHOTS, 'desktop-selected.png') })
 

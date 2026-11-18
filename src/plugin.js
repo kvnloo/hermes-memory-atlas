@@ -1,13 +1,14 @@
 // Memory Atlas: the Hermes desktop star map's data (learned skills + memories) drawn with the Sound Atlas
-// radial renderer. Hub -> purpose wedge -> name family -> origin -> each skill/memory as a dot. Two views (Purpose,
-// and Time: the star map's own axis), six colour lenses, the map as the filter (tap a wedge, the rest dims in place),
+// radial renderer. Hub -> purpose wedge -> name family -> origin -> each skill/memory as a dot. One Sort (Purpose, Time
+// on the star map's own axis, Use, Origin, Proof) says where a dot sits, its colour and what the chips filter by; the map
+// is the filter too (tap a wedge, the rest dims in place),
 // watch-it-learn replay, hold-to-read, "since you last looked" and a live pulse when a skill gets used.
 // It opens like the star map: a popup card over the app (scrim, Esc / backdrop click / X to close), not a page.
 import { jsx, jsxs } from "react/jsx-runtime";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Codicon, Dialog, DialogContent, DialogTitle, EmptyState, GlyphSpinner, PALETTE_AREA, TITLEBAR_AREAS, useQuery } from "@hermes/plugin-sdk";
 import { createAtlas } from "../vendor/sound-atlas/atlas.js";
-import { toAtlas, originOf } from "./memory-org.js";
+import { toAtlas, makeSorts } from "./memory-org.js";
 import { PROOF } from "./taxonomy.js";
 import archivo from "../assets/fonts/ArchivoBlack-Regular.woff2";
 import sans4 from "../assets/fonts/InstrumentSans-Regular.woff2";
@@ -39,8 +40,9 @@ const loadFonts = () => (fontsP ??= typeof FontFace === "undefined" ? Promise.re
 ].map(([f, u, d]) => new FontFace(f, `url(${u})`, d).load().then((x) => document.fonts.add(x)).catch(() => null))));
 // one control language, from the reference rail: 28 px, radius 9, line2 border, filled, 600 12px Instrument Sans
 const tokens = (th) => {
-  const ctl = { boxSizing: "border-box", height: 28, flex: "none", display: "inline-flex", alignItems: "center", gap: 5, padding: "0 9px", borderRadius: 9, lineHeight: 1,
-    border: `1px solid ${th.line2}`, background: th.ctl, boxShadow: `0 2px 8px rgba(0,0,0,${th.sh})`, font: `600 12px ${F.sans}`, color: th.off, cursor: "pointer", whiteSpace: "nowrap" };
+  // border longhands: React unsetting borderColor beside a `border` shorthand leaves currentColor, a white ring on unpicked chips
+  const ctl = { boxSizing: "border-box", height: 28, flex: "none", display: "inline-flex", alignItems: "center", gap: 5, padding: "0 8px", borderRadius: 9, lineHeight: 1,
+    borderWidth: 1, borderStyle: "solid", borderColor: th.line2, background: th.ctl, boxShadow: `0 2px 8px rgba(0,0,0,${th.sh})`, font: `600 12px ${F.sans}`, color: th.off, cursor: "pointer", whiteSpace: "nowrap" };
   return {
     ctl, on: (b) => (b ? { ...ctl, background: th.ink, borderColor: th.ink, color: th.bg } : ctl),
     icon: { boxSizing: "border-box", width: 32, height: 32, padding: 0, display: "grid", placeItems: "center", borderRadius: 16, background: th.icon, border: `1px solid ${th.line}`, color: th.mute, cursor: "pointer" },
@@ -67,32 +69,6 @@ const THEME_KEY = "memory-atlas.theme", SEEN_KEY = "memory-atlas.seen";
 const fmtDate = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "undated");
 const narrowQ = () => globalThis.matchMedia?.("(max-width: 600px)").matches ?? false;
 
-// Views move the dots (atlas.js morphs them); lenses only recolour them, in place.
-export const VIEWS = [
-  { id: "purpose", name: "Purpose", hint: "angle = what it's for · ring 2 = family · ring 3 = origin · outward = newer" },
-  { id: "time", name: "Time", hint: "the star map's axis: core = oldest, rim = active now · angle = purpose" },
-];
-const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const ramp = (a, b, k) => { const A = hex(a), B = hex(b), q = Math.round(Math.max(0, Math.min(1, k)) * 7) / 7; return "#" + A.map((x, i) => Math.round(x + (B[i] - x) * q).toString(16).padStart(2, "0")).join(""); };
-const C = { // [day, night]
-  skill: ["#2f6fd6", "#6ea8ff"], memory: ["#d9480f", "#ff9f43"], agent: ["#2b8a93", "#5fd3dc"], learn: ["#6d4bc4", "#b59cff"],
-  used: ["#8a857a", "#8f8a80"], proof: ["#1f8a5b", "#4fd69a"], old: ["#c9cfdb", "#2c3a55"], new: ["#1d3a8a", "#dfe9ff"], cold: ["#d8cfb8", "#4a4030"], hot: ["#b35c00", "#ffcf5a"],
-};
-// Each lens: (data, night) -> { fn: track -> colour | null (neutral), key: [[label, colour]] }
-export const LENSES = [
-  { id: "area", name: "Area", make: () => ({ fn: null, key: [] }) },
-  { id: "kind", name: "Kind", make: (d, k) => ({ fn: (t) => C[t.node.kind === "memory" ? "memory" : "skill"][k], key: [["skill", C.skill[k]], ["memory", C.memory[k]]] }) },
-  { id: "age", name: "Age", make: (d, k) => {
-    const ts = d.tracks.map((t) => t.node.timestamp ?? 0).filter(Boolean), t0 = Math.min(...ts), t1 = Math.max(...ts);
-    return { fn: (t) => ramp(C.old[k], C.new[k], ((t.node.timestamp ?? t0) - t0) / Math.max(1, t1 - t0)), key: [["long ago", C.old[k]], ["active now", C.new[k]]] }; } },
-  { id: "use", name: "Use", make: (d, k) => {
-    const m = Math.sqrt(Math.max(1, ...d.tracks.map((t) => t.node.useCount ?? 0)));
-    return { fn: (t) => (t.node.useCount ? ramp(C.cold[k], C.hot[k], Math.sqrt(t.node.useCount) / m) : null), key: [["unused", null], ["used once", C.cold[k]], ["most used", C.hot[k]]] }; } },
-  { id: "origin", name: "Who made it", make: (d, k) => ({ fn: (t) => C[t.node.kind === "memory" ? "memory" : originOf(t.node)][k],
-    key: [["agent-made", C.agent[k]], ["taught (/learn)", C.learn[k]], ["installed", C.used[k]], ["memory", C.memory[k]]] }) },
-  { id: "proven", name: "Proven", make: (d, k) => ({ fn: (t) => (PROOF.test(t.id) ? C.proof[k] : null), key: [["receipts, gates, qualification", C.proof[k]]] }) },
-];
-
 // Time view: centre the hub and leave room for the wedge names outside the rim (they read sideways, so width needs more).
 // (the free region already excludes the legend, bottom bar and card, so the hub sits in what is left)
 const fitTime = (A, ms) => { const r = A.region, h = A.graph.byId.get("f:" + A.graph.root.children[0]?.feel), R = h ? Math.hypot(h.x, h.y) : A.graph.R4;
@@ -103,12 +79,12 @@ const freeRegion = (canvas, chrome) => {
   const top = L ? L.bottom - c.top + 8 : 0, bot = K && phone ? K.top - c.top - 8 : B ? B.top - c.top - 8 : c.height, right = K && !phone ? K.left - c.left - 8 : c.width;
   return { x: 0, y: top, w: Math.max(80, right), h: Math.max(80, bot - top) };
 };
-function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasRef, settled, chrome }) {
+function Atlas({ data, sort, mode, lens, lit, onSelect, onHold, selected, atlasRef, settled, chrome }) {
   const canvas = useRef(null), rings = useRef(null), fitted = useRef(null);
   useEffect(() => {
     // our 400-dot graph sits on the renderer's smallest world (R4 floor), so it is drawn at ~2x Sound Atlas's zoom:
     // thinner strokes bring its lines back to the reference's hairlines, family names wait until you zoom in
-    const A = createAtlas({ canvas: canvas.current, region: () => freeRegion(canvas.current, chrome), stroke: 0.55, famLabelS: 0.62, declutter: true,
+    const A = createAtlas({ canvas: canvas.current, region: () => freeRegion(canvas.current, chrome), stroke: 0.55, famLabelS: 0.62, declutter: true, node: 0.5,
       onTap: (n) => onSelect.current(n ?? null), onHold: (...a) => onHold.current(...a) });
     atlasRef.current = A;
     canvas.current.__atlas = A; // handle for the browser test
@@ -119,8 +95,9 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
   // atlas.js sizes its canvas from getBoundingClientRect, which the host dialog's zoom-in animation scales, and
   // ResizeObserver ignores the transform ending: re-measure once the popup settles, then fit the overview to it.
   useEffect(() => { const A = atlasRef.current; if (!A || !settled) return; A.resize(); if (!selected) A.fitAll(0); }, [settled]);
-  // a refetch (live pulse) re-files the same dots without moving the camera; a new view morphs and re-fits
-  useEffect(() => { const A = atlasRef.current; if (!A) return; A.setTracks(data.tracks, view === "time" ? data.timeOrg : data.org); if (fitted.current !== view) { fitted.current = view; view === "time" ? fitTime(A, 600) : A.fitAll(600); } }, [data, view]);
+  // a refetch (live pulse) re-files the same dots without moving the camera; a new sort refiles them (every dot glides
+  // to its new wedge: the same memories, regrouped) and re-fits
+  useEffect(() => { const A = atlasRef.current; if (!A) return; A.setTracks(data.tracks, sort.org); if (fitted.current !== sort.id) { fitted.current = sort.id; sort.id === "time" ? fitTime(A, 700) : A.fitAll(700); } }, [data, sort]);
   useEffect(() => { atlasRef.current?.setLens(lens); }, [lens]);
   useEffect(() => {
     const A = atlasRef.current; if (!A) return;
@@ -134,7 +111,7 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
   }, [selected, data, lit]);
   // Time view: the star map's date rings, drawn over the canvas and kept on the camera each frame it moves
   useEffect(() => {
-    if (view !== "time") return;
+    if (sort.id !== "time") return;
     let raf = 0, key = "";
     const tick = () => {
       raf = requestAnimationFrame(tick);
@@ -147,7 +124,7 @@ function Atlas({ data, view, mode, lens, lit, onSelect, onHold, selected, atlasR
     };
     tick();
     return () => { cancelAnimationFrame(raf); if (rings.current) rings.current.innerHTML = ""; };
-  }, [view, mode]);
+  }, [sort.id, mode]);
   return [
     jsx("canvas", { key: "c", ref: canvas, style: { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", touchAction: "none" } }),
     jsx("svg", { key: "r", ref: rings, "data-testid": "time-rings", style: { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" } }),
@@ -162,10 +139,10 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
   const byId = new Map(data.tracks.map((t) => [t.id, t]));
   const G = data.org.byId[node.t.gid];
   const T = tokens(th), hue = (g) => (mode === "light" ? g?.color : g?.night);
-  const place = narrow ? { left: 8, right: 8, bottom: 8, height: "46%" } : { right: 10, top: 10, bottom: 10, width: 400 };
+  const place = narrow ? { left: 8, right: 8, bottom: 8, height: "46%" } : { right: 14, top: 10, bottom: 10, width: 400 };
   const body = mem ? card?.body ?? n.label : detail.isLoading ? "loading…" : detail.data?.content ?? "(no preview: enable the plugin's backend)";
   return jsxs("div", { ref: cardRef, "data-testid": "card", style: { position: "absolute", ...place, ...T.sheet, zIndex: 3, overflow: "auto", padding: "16px 18px", font: `13px/1.45 ${F.sans}` }, children: [
-    jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, paddingRight: 36 }, children: [
+    jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
       jsx("span", { style: { flex: "none", width: 9, height: 9, borderRadius: mem ? 2 : 9, transform: mem ? "rotate(45deg)" : "", background: hue(G) } }),
       jsx("span", { style: T.key, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null].filter(Boolean).join(" · ") }),
       n.pinned ? jsx("span", { title: "pinned", style: T.key, children: "· pinned" }) : null,
@@ -174,7 +151,7 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
     jsx("div", { style: T.meta, children: [node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} uses`].filter(Boolean).join(" · ") }),
     mem ? null : jsx("div", { style: T.meta, children: `learned ${fmtDate(n.createdAt ?? n.timestamp)} · last active ${fmtDate(n.timestamp)}` }),
     n.description ? jsx("div", { style: { margin: "12px 0 0", color: th.ink }, children: n.description }) : null,
-    jsx("div", { style: { margin: "12px 0", paddingTop: 10, borderTop: `1px solid ${th.line}`, fontSize: 12, color: mem ? th.ink : th.off, maxHeight: 340, overflow: "auto", overflowWrap: "anywhere" }, children: mdLines(body, th) }),
+    jsx("div", { "data-testid": "card-body", style: { margin: "12px 0", paddingTop: 10, borderTop: `1px solid ${th.line}`, fontSize: 12, color: mem ? th.ink : th.off, maxHeight: 340, overflow: "auto", overflowWrap: "anywhere" }, children: mdLines(body, th) }),
     rel.length ? jsx("div", { style: { ...T.key, margin: "4px 0 6px" }, children: `Linked · ${rel.length}` }) : null,
     ...rel.slice(0, 40).map((id) => { const t = byId.get(id), g = data.org.byId[t?.gid];
       return jsxs("button", { key: id, onClick: () => onPick(id), style: { display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", background: "none", border: 0, borderTop: `1px solid ${th.line}`, padding: "7px 0", color: th.off, cursor: "pointer", font: `13px ${F.sans}` },
@@ -183,6 +160,113 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef }) {
 }
 
 // What changed since this map was last closed (localStorage): new = first seen after it, used = active after it.
+// --- Sort: Sound Atlas's Sort pill and menu (app.js openSort / bloom, style.css .sortbtn / .sortmenu) -------------------
+// The pill names the sort in the sort's own colours (Purpose letter by letter in wheel order, like "Emotions"; the
+// others as their colour key). Tap: the menu opens and stays. Hold and slide: it opens under the finger, each row lights
+// as you cross it, let go to choose. A chosen row's colour bleeds out of its coloured subtext and becomes its glass
+// fill; the menu folds once the fill has landed, then every dot glides to its new wedge.
+const HOLD = 420, SLOP = 8, AWAY = 24;
+const hsl = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2, d = M - m;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0, H = !d ? 0 : M === r ? ((g - b) / d) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; return [Math.round(((H * 60) + 360) % 360), s, l]; };
+const lift = (h) => { const [H, S, L] = hsl(h); return `hsl(${H},${Math.round(S * 100)}%,${Math.round(Math.max(0.64, L) * 100)}%)`; }; // text on the dark rail: darkest stops still read
+const stopsOf = (S, night) => S.groups.map((G) => (night ? lift(G.night) : G.color));
+const inkOf = (S, night) => { const c = stopsOf(S, night); return `linear-gradient(90deg,${(c.length > 1 ? c : [c[0], c[0]]).join(",")})`; };
+const glowOf = (S) => { const c = stopsOf(S, 1); return c[Math.floor(c.length / 2)]; };
+const CSS = `
+.ma-root{--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1)}
+.ma-root .lensink{background:var(--lens);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+.ma-sort{flex:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px 0 10px;border-radius:9px;border:1px solid var(--rim);background:var(--pill);color:var(--ink);
+  box-shadow:0 4px 14px rgba(0,0,0,var(--sh2));-webkit-touch-callout:none;user-select:none;touch-action:pan-x;transition:transform .25s var(--spring);cursor:pointer;font:inherit}
+.ma-sort .sk{font:9px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.ma-sort b{font:700 12px 'Instrument Sans',sans-serif}
+.ma-sort svg{width:10px;height:10px;transition:transform .25s var(--ease)}
+.ma-sort:active,.ma-sort.arming{transform:scale(.94)}
+.ma-sort.open svg{transform:rotate(180deg)}
+.ma-menu{position:absolute;left:0;bottom:calc(100% + 6px);min-width:220px;padding:5px;border-radius:14px;background:var(--menu);border:1px solid var(--line2);z-index:6;
+  box-shadow:0 18px 44px rgba(0,0,0,var(--sh3));transform-origin:18px 100%;opacity:0;transform:scale(.86) translateY(8px);transition:opacity .16s var(--ease),transform .26s var(--spring)}
+.ma-menu.on{opacity:1;transform:none}
+.ma-menu button{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:none;color:var(--ink);text-align:left;cursor:pointer;
+  transition:background .12s,transform .2s var(--spring);position:relative;overflow:hidden;isolation:isolate;font:inherit}
+.ma-menu button>*{position:relative;z-index:1}
+.ma-menu button b{font:600 14px 'Instrument Sans',sans-serif}
+.ma-menu button small{font:10px 'IBM Plex Mono',monospace;color:var(--mute);white-space:nowrap}
+.ma-menu button.on b::after{content:" \\2713";color:var(--acc)}
+.ma-menu .fill{position:absolute;inset:0;z-index:0;border-radius:inherit;background:var(--fill);opacity:0;transform-origin:0 0;pointer-events:none;transition:transform .38s cubic-bezier(.3,.8,.2,1),opacity .1s linear}
+.ma-menu button.lit .fill{opacity:1}
+.ma-menu button:not(.lit) .fill{transition:opacity .18s var(--ease)}
+.ma-menu button.still .fill{transition:none}
+.ma-menu .bleed{position:absolute;z-index:1;font:10px 'IBM Plex Mono',monospace;white-space:nowrap;filter:blur(2.5px);opacity:0;pointer-events:none;transform-origin:50% 50%}
+.ma-menu button.bleeding .bleed{animation:ma-bleed .42s cubic-bezier(.2,.7,.2,1) both}
+@keyframes ma-bleed{0%{opacity:.95;transform:scale(1)}100%{opacity:0;transform:scale(1.7,2.6)}}
+.ma-menu button::after{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .25s var(--ease);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.9) 22%,rgba(255,255,255,.9) 70%,transparent) 12px 2px/calc(100% - 24px) 1px no-repeat,
+    radial-gradient(110% 80% at 24% -28%,rgba(255,255,255,.72),rgba(255,255,255,0) 62%),
+    linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,.06) 46%,rgba(0,0,0,0) 54%,rgba(0,0,0,.06) 80%,rgba(255,255,255,.2));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -1px 1px rgba(255,255,255,.25),inset 0 -6px 10px -6px rgba(0,0,0,.25),inset 0 0 0 1px rgba(255,255,255,.2)}
+.ma-menu button.lit::after{opacity:1}
+.ma-menu button.lit{box-shadow:0 6px 18px rgba(0,0,0,.35),0 9px 22px -7px color-mix(in srgb,var(--glow) 65%,transparent);transition:background .12s,transform .3s var(--spring),box-shadow .3s}
+.ma-menu button.hot{transform:scale(1.03)}
+.ma-menu.picking button.on:not(.hot) .fill,.ma-menu.picking button.on:not(.hot)::after{opacity:.28}
+.ma-menu.picking button.on:not(.hot){box-shadow:none}
+.ma-menu button.inked b,.ma-menu button.inked b::after{color:#0d1112}
+.ma-menu button.inked small.lensink{background:none;-webkit-text-fill-color:#0d1112;color:#0d1112;font-weight:600}
+.ma-menu.picking button.on:not(.hot) b,.ma-menu.picking button.on:not(.hot) b::after{color:var(--ink)}
+.ma-menu.picking button.on:not(.hot) small.lensink{background:var(--lens);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+`;
+const useCss = () => useEffect(() => { if (document.getElementById("memory-atlas-css")) return; const el = document.createElement("style"); el.id = "memory-atlas-css"; el.textContent = CSS; document.head.appendChild(el); }, []);
+const SORT_VARS = { dark: { "--pill": "rgba(22,28,29,.96)", "--rim": "rgba(236,232,223,.55)", "--menu": "#1b2223", "--acc": "#5fd3dc", "--sh2": ".5", "--sh3": ".6" },
+  light: { "--pill": "rgba(251,250,247,.97)", "--rim": "rgba(27,26,23,.45)", "--menu": "#fbfaf7", "--acc": "#2b8a93", "--sh2": ".14", "--sh3": ".18" } };
+function SortName({ S, night }) {
+  if (S.id !== "purpose") return jsx("b", { "data-testid": "sort-name", className: "lensink", style: { "--lens": inkOf(S, night) }, children: S.name });
+  const c = stopsOf(S, night); // one letter per wedge, in wheel order
+  return jsx("b", { "data-testid": "sort-name", children: [...S.name].map((ch, i) => jsx("span", { style: { color: c[i % c.length] }, children: ch }, i)) });
+}
+function SortPill({ sorts, S, onPick, night }) {
+  const [open, setOpen] = useState(null); // null | { held }
+  const btn = useRef(null), menu = useRef(null), sm = useRef({ down: false, fired: false, hot: null, x: 0, y: 0, t: 0 });
+  const bloom = (b, still = false) => { // layout px, not rects: the menu is still scaling in as it opens
+    const f = b.querySelector(".fill"), sub = b.querySelector("small"), bl = b.querySelector(".bleed"), W = b.offsetWidth, H = b.offsetHeight; if (!f || !sub) return;
+    const sx = sub.offsetLeft - 2, sy = sub.offsetTop - 1, sw = sub.offsetWidth + 4, sh = sub.offsetHeight + 2;
+    if (bl) Object.assign(bl.style, { left: `${sub.offsetLeft}px`, top: `${sub.offsetTop}px` });
+    clearTimeout(b._ink); b.classList.remove("lit", "inked", "bleeding"); b.classList.toggle("still", still);
+    f.style.transform = still ? "" : `translate(${sx}px, ${sy}px) scale(${(sw / W).toFixed(4)}, ${(sh / H).toFixed(4)})`;
+    void f.offsetWidth; f.style.transform = ""; b.classList.add("lit");
+    if (still) b.classList.add("inked"); else { b.classList.add("bleeding"); b._ink = setTimeout(() => b.classList.contains("lit") && b.classList.add("inked"), 150); }
+  };
+  const light = (b) => { const m = sm.current; if (b === m.hot) return; m.hot?.classList.remove("hot", "lit", "inked"); m.hot = b;
+    menu.current?.classList.toggle("picking", !!b && !b.classList.contains("on")); if (b) { b.classList.add("hot"); if (!b.classList.contains("on")) bloom(b); } };
+  const close = () => { sm.current.hot = null; menu.current?.classList.remove("on"); setTimeout(() => setOpen((o) => (o?.closing ? null : o)), 180); setOpen((o) => (o ? { ...o, closing: true } : o)); };
+  const choose = (b) => setTimeout(() => { close(); if (b.dataset.sort !== S.id) onPick(b.dataset.sort); }, 260); // let the fill land before the menu folds
+  useEffect(() => { // mount: the chosen row sits filled with no motion, then the menu scales in from the pill
+    if (!open || open.closing || !menu.current) return; const on = menu.current.querySelector("button.on"); if (on) bloom(on, true);
+    void menu.current.offsetWidth; menu.current.classList.add("on");
+    const out = (e) => { if (!e.target.closest?.(".ma-menu, .ma-sort")) close(); }; document.addEventListener("pointerdown", out, true);
+    return () => document.removeEventListener("pointerdown", out, true);
+  }, [open?.closing, !!open]);
+  const away = (x, y) => { const d = (el) => { const r = el?.getBoundingClientRect(); return r ? Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) : 1e9; }; return Math.min(d(menu.current), d(btn.current)) > AWAY; };
+  const disarm = () => { const m = sm.current; m.down = false; clearTimeout(m.t); btn.current?.classList.remove("arming"); };
+  const down = (e) => { if (e.button > 0) return; const m = sm.current; Object.assign(m, { down: true, fired: false, x: e.clientX, y: e.clientY }); btn.current.setPointerCapture?.(e.pointerId); btn.current.classList.add("arming");
+    m.t = setTimeout(() => { m.fired = true; setOpen({ held: true }); }, HOLD); };
+  const move = (e) => { const m = sm.current; if (!m.down) return;
+    if (m.fired) { if (away(e.clientX, e.clientY)) { disarm(); return close(); } light(document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".ma-menu [data-sort]") ?? null); }
+    else if (Math.hypot(e.clientX - m.x, e.clientY - m.y) > SLOP) disarm(); }; // a scroll of the rail, not a press
+  const up = (e) => { const m = sm.current; if (!m.down) return; const fired = m.fired; disarm();
+    if (fired) { if (m.hot) choose(m.hot); return; } // let go on nothing: the menu stays for a tap
+    if (e.type === "pointercancel" || Math.hypot(e.clientX - m.x, e.clientY - m.y) > SLOP) return;
+    open && !open.closing ? close() : setOpen({ held: false }); };
+  return jsxs("div", { style: { position: "relative", flex: "none" }, children: [
+    jsxs("button", { ref: btn, "data-testid": "sort", className: `ma-sort${open && !open.closing ? " open" : ""}`, "aria-haspopup": "menu", "aria-expanded": !!open && !open.closing, "aria-label": `Sort the atlas by (now ${S.name})`,
+      onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up, onContextMenu: (e) => e.preventDefault(),
+      children: [jsx("span", { className: "sk", children: "Sort" }), jsx(SortName, { S, night }),
+        jsx("svg", { viewBox: "0 0 10 10", "aria-hidden": true, children: jsx("path", { d: "M2 6.5 5 3.5l3 3", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" }) })] }),
+    open ? jsx("div", { ref: menu, className: "ma-menu", role: "menu", onPointerDown: (e) => { const b = e.target.closest("[data-sort]"); if (b) light(b); },
+      onClick: (e) => { const b = e.target.closest("[data-sort]"); if (!b) return; if (b !== sm.current.hot) light(b); choose(b); },
+      children: sorts.map((X) => { const ink = inkOf(X, 1), txt = inkOf(X, night);
+        return jsxs("button", { role: "menuitemradio", "aria-checked": X.id === S.id, "data-sort": X.id, className: X.id === S.id ? "on" : "", style: { "--fill": ink, "--glow": glowOf(X), "--lens": txt },
+          children: [jsx("i", { className: "fill" }), jsx("i", { className: "bleed lensink", "aria-hidden": true, style: { "--lens": ink }, children: X.legend }), jsx("b", { children: X.name }), jsx("small", { className: "lensink", children: X.legend })] }, X.id); }) }) : null,
+  ] });
+}
+
 function sinceOf(data, seen) {
   if (!seen) return null;
   const fresh = data.tracks.filter((t) => t.born > seen), used = data.tracks.filter((t) => t.born <= seen && (t.node.timestamp ?? 0) > seen);
@@ -194,9 +278,11 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
   const q = useQuery({ queryKey: [ID, "graph"], queryFn: () => rest("/graph"), staleTime: 15_000, refetchInterval: 20_000 });
   const data = useMemo(() => (q.data ? toAtlas(q.data) : null), [q.data]);
   const [sel, setSel] = useState(null);
-  const [view, setViewState] = useState("purpose");
-  const [lensId, setLensId] = useState("area");
-  const [areas, setAreas] = useState(() => new Set()); // the filter: wedges picked on the map or the legend
+  const [sortId, setSortId] = useState("purpose");
+  // the filter, in the sort's language: chips (and hubs, when the hubs are the sort's groups) pick groups; in Time the
+  // hubs are purpose wedges, so a hub tap there picks a purpose instead
+  const [areas, setAreas] = useState(() => new Set());
+  const [wedges, setWedges] = useState(() => new Set());
   const [since, setSince] = useState(false);
   const [replay, setReplay] = useState(null); // { t, playing }
   const [peek, setPeek] = useState(null); // hold-to-read: { n, x, y }
@@ -208,7 +294,13 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
   useEffect(() => { const m = globalThis.matchMedia?.("(max-width: 600px)"); const f = () => setNarrow(m.matches); m?.addEventListener("change", f); return () => m?.removeEventListener("change", f); }, []);
   const delta = useMemo(() => (data ? sinceOf(data, seen) : null), [data, seen]);
   const span = useMemo(() => { if (!data?.tracks.length) return null; const b = data.tracks.map((t) => t.born).filter(Boolean); return [Math.min(...b), Math.max(...b)]; }, [data]);
-  const lens = useMemo(() => (data ? LENSES.find((l) => l.id === lensId).make(data, night) : { fn: null, key: [] }), [data, lensId, night]);
+  const sorts = useMemo(() => (data ? makeSorts(data) : null), [data]);
+  const S = sorts?.find((x) => x.id === sortId) ?? sorts?.[0];
+  // colour is the sort: its ring-1 groups carry their own hues, except Time, whose wedges are purposes but whose dots glow by recency
+  const lens = useMemo(() => (S?.color ? S.color(night) : null), [S, night]);
+  useCss();
+  // the pulse glows the hub the dot sits under in the current sort
+  const sortRef = useRef(null); sortRef.current = S;
 
   // live pulse: a refetch that shows a skill used since the last one glows its wedge and names it
   useEffect(() => {
@@ -218,7 +310,7 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
     const hot = data.tracks.filter((t) => was.get(t.id) !== prev.current.get(t.id));
     if (!hot.length) return;
     const t = hot.sort((a, b) => (b.node.timestamp ?? 0) - (a.node.timestamp ?? 0))[0];
-    setPulse({ t, n: hot.length }); atlas.current?.setGlow(t.gid);
+    setPulse({ t, n: hot.length }); atlas.current?.setGlow(sortRef.current?.hubOf(t) ?? t.gid);
     const a = setTimeout(() => atlas.current?.setGlow(null), 1600), b = setTimeout(() => setPulse(null), 5000);
     return () => { clearTimeout(a); clearTimeout(b); };
   }, [data]);
@@ -235,21 +327,24 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
   const lit = useMemo(() => {
     if (!data) return null;
     let xs = data.tracks;
-    if (areas.size) xs = xs.filter((t) => areas.has(t.gid));
+    if (areas.size) xs = xs.filter((t) => areas.has(S.of(t)));
+    if (wedges.size) xs = xs.filter((t) => wedges.has(t.gid));
     if (since && delta) { const s = new Set(delta.ids); xs = xs.filter((t) => s.has(t.id)); }
     if (replay) xs = xs.filter((t) => t.born <= replay.t);
     return xs.length === data.tracks.length && !replay ? null : xs.map((t) => t.id);
-  }, [data, areas, since, delta, replay?.t]);
+  }, [data, S, areas, wedges, since, delta, replay?.t]);
 
-  const setView = (v) => { setSel(null); setViewState(v); setLensId(v === "time" ? "kind" : "area"); };
-  const toggleArea = (id) => setAreas((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  // a new sort is a new vocabulary: the old picks don't exist in it, so the filter lets go as the dots refile
+  const setSort = (id) => { setSel(null); setAreas(new Set()); setWedges(new Set()); setSortId(id); };
+  const flip = (set, id) => { const n = new Set(set); n.has(id) ? n.delete(id) : n.add(id); return n; };
+  const toggleArea = (id) => setAreas((s) => flip(s, id));
   const pick = (id) => setSel(atlas.current?.graph.byId.get(id) ?? null);
   const onSelect = useRef(null), onHold = useRef(null);
   // the map is the filter: tap a wedge to keep it lit (tap again to let it go), the hub to clear, a family to fly in
   onSelect.current = (n) => {
-    if (!n || n.level === 0) { setSel(null); if (n) setAreas(new Set()); atlas.current?.fitAll(600); }
+    if (!n || n.level === 0) { setSel(null); if (n) { setAreas(new Set()); setWedges(new Set()); } atlas.current?.fitAll(600); }
     else if (n.level === 4) setSel(n);
-    else if (n.level === 1) { setSel(null); toggleArea(n.feel); atlas.current?.focus(n.id); }
+    else if (n.level === 1) { setSel(null); S.hubSort === S.id ? toggleArea(n.feel) : setWedges((w) => flip(w, n.feel)); atlas.current?.focus(n.id); }
     else { setSel(null); atlas.current?.focus(n.id); }
   };
   // hold to read: press and slide (the atlas's loupe spreads the dots), a card follows; let go to open it
@@ -266,7 +361,7 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
   // the free map is what the chrome leaves: atlas.js reads these rects for its camera, fits and edge tags
   const chrome = useRef({}); chrome.current.narrow = narrow; chrome.current.mode = mode;
   const at = (k) => (el) => { chrome.current[k] = el; };
-  const top = jsxs("div", { key: "t", style: { position: "absolute", right: 14, top: 10, display: "flex", gap: 10, zIndex: 4 }, children: [
+  const top = jsxs("div", { key: "t", style: { position: "absolute", right: sel && !narrow ? 428 : 14, top: 10, display: "flex", gap: 10, zIndex: 4 }, children: [
     jsx("button", { "aria-label": "Refresh", title: "Refresh", onClick: () => { setSel(null); q.refetch(); }, style: T.icon, children: svgI(ICON.refresh) }),
     jsx("button", { "aria-label": `Switch to ${mode === "dark" ? "light" : "dark"} map`, title: `${mode === "dark" ? "Light" : "Dark"} map`, onClick: () => setMode(mode === "dark" ? "light" : "dark"), style: T.icon, children: svgI(mode === "dark" ? ICON.sun : ICON.moon) }),
     jsx("button", { "aria-label": "Close Memory Atlas", title: "Close (Esc)", onClick: onClose, style: T.icon, children: svgI(ICON.close) }),
@@ -276,34 +371,26 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
   else if (q.error || !data) body = jsx(EmptyState, { key: "e", title: "Memory Atlas can't reach its backend", description: `Add "${ID}" to plugins.enabled in config.yaml and restart the gateway. (${q.error?.message ?? "no data"})` });
   else if (!data.tracks.length) body = jsx(EmptyState, { key: "e", title: "Nothing learned yet", description: "Skills the agent makes or uses, and the memories it keeps, appear here." });
   else {
-    const N = data.tracks.length, shown = lit ? lit.length : N, V = VIEWS.find((v) => v.id === view);
+    const N = data.tracks.length, shown = lit ? lit.length : N;
     const peekText = peek && (peek.n.t.node.description || (peek.n.t.node.kind === "memory" ? peek.n.t.node.label : ""));
-    const wheel = `conic-gradient(${data.groups.map((G) => hue(G)).concat(hue(data.groups[0])).join(",")})`;
+    // the brand dot is the current sort's colour wheel
+    const wheel = `conic-gradient(${S.groups.map((G) => hue(G)).concat(hue(S.groups[0])).join(",")})`;
     body = [
-      jsx(Atlas, { key: "a", data, view, mode, lens: lens.fn, lit, selected: sel, onSelect, onHold, atlasRef: atlas, settled, chrome }),
-      // header: brand + count, then the areas (the filter), then what is happening now (since / pulse)
-      jsxs("div", { key: "l", ref: at("legend"), style: { position: "absolute", left: 14, top: 10, right: sel && !narrow ? 424 : 14, zIndex: 2, pointerEvents: "none" }, children: [
-        jsxs("div", { style: { display: "flex", alignItems: "center", gap: 7, height: 32, marginRight: sel && !narrow ? 0 : 130 }, children: [
+      jsx(Atlas, { key: "a", data, sort: S, mode, lens, lit, selected: sel, onSelect, onHold, atlasRef: atlas, settled, chrome }),
+      // header: brand + count, and what is happening now (the live pulse)
+      jsxs("div", { key: "l", ref: at("legend"), style: { position: "absolute", left: 14, top: 10, right: sel && !narrow ? 428 : 14, zIndex: 2, pointerEvents: "none" }, children: [
+        jsxs("div", { style: { display: "flex", alignItems: "center", gap: 7, height: 32, marginRight: 130 }, children: [
           jsx("span", { style: { flex: "none", width: 11, height: 11, borderRadius: 11, background: wheel } }),
           jsx("b", { style: { font: `13px ${F.brand}`, letterSpacing: ".02em", textTransform: "uppercase" }, children: "Memory Atlas" }),
           jsx("small", { "data-testid": "count", style: { font: `11px ${F.mono}`, color: th.mute }, children: shown === N ? N : `${shown} of ${N}` })] }),
-        jsx("div", { style: { display: "flex", flexWrap: narrow ? "nowrap" : "wrap", gap: 4, marginTop: 6, pointerEvents: "auto", ...(narrow ? { overflowX: "auto", scrollbarWidth: "none", margin: "6px -14px 0", padding: "0 14px 6px", ...T.fade } : {}) },
-          children: data.groups.map((G) => { const picked = areas.has(G.id);
-            return jsxs("button", { key: G.id, "data-area": G.id, title: G.ask, "aria-pressed": picked, onClick: () => { setSel(null); toggleArea(G.id); const next = new Set(areas); picked ? next.delete(G.id) : next.add(G.id); const A = atlas.current; if (!A) return; next.size ? A.flyToIds(data.tracks.filter((t) => next.has(t.gid)).map((t) => t.id), 700) : A.fitAll(600); }, // like Sound Atlas, a chip flies the map to what it picks
-              style: picked ? { ...T.ctl, background: hue(G), borderColor: hue(G), color: "#0d1112" } : T.ctl,
-              children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: picked ? "#0d1112" : hue(G) } }), G.name,
-                jsx("small", { style: picked ? { ...T.count, color: "#0d1112", opacity: 0.75 } : T.count, children: G.count })] }); }) }),
-        delta || pulse ? jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6, pointerEvents: "auto" }, children: [
-          delta ? jsxs("button", { "data-testid": "since", "aria-pressed": since, onClick: () => { setSince((v) => !v); if (!since) atlas.current?.flyToIds(delta.ids, 700); }, style: T.on(since),
-            children: ["✦ Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} new · ${delta.used.length} used` })] }) : null,
-          pulse ? jsxs("div", { "data-testid": "pulse", role: "status", style: { ...T.ctl, cursor: "default" }, children: [
-            jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: hue(data.org.byId[pulse.t.gid] ?? data.groups[0]), boxShadow: `0 0 0 3px ${th.line2}` } }),
-            jsx("small", { style: T.count, children: "just used" }), `${pulse.t.title}${pulse.n > 1 ? ` +${pulse.n - 1}` : ""}`] }) : null] }) : null,
+        pulse ? jsx("div", { style: { display: "flex", marginTop: 6 }, children: jsxs("div", { "data-testid": "pulse", role: "status", style: { ...T.ctl, cursor: "default" }, children: [
+          jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: hue(S.groups.find((G) => G.id === S.of(pulse.t)) ?? S.groups[0]), boxShadow: `0 0 0 3px ${th.line2}` } }),
+          jsx("small", { style: T.count, children: "just used" }), `${pulse.t.title}${pulse.n > 1 ? ` +${pulse.n - 1}` : ""}`] }) }) : null,
       ] }),
-      // the rail: view (moves dots) | colour (recolours in place) | watch it learn, one 28 px row like Sound Atlas's
-      sel && narrow ? null : jsxs("div", { key: "b", ref: at("bar"), style: { position: "absolute", left: 10, right: sel ? 424 : 10, bottom: 10, display: "flex", flexDirection: "column", gap: 8, zIndex: 2 }, children: [
-        lens.key.length ? jsx("div", { "data-testid": "lens-key", style: { display: "flex", gap: 12, flexWrap: "wrap", padding: "0 4px", font: `11px ${F.mono}`, color: th.mute }, children: lens.key.map(([k, c]) =>
-          jsxs("span", { key: k, style: { display: "flex", alignItems: "center", gap: 5 }, children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: c ?? th.line2 } }), k] })) }) : null,
+      // the rail, docked like Sound Atlas's: Sort, then the chips it names, then the pins (since, watch it learn).
+      // One row on a wide window; on a phone the pill and pins are row 1 and the chips row 2, as in the reference.
+      // The pill sits outside the scrolling chips so its menu (which opens above it) is never clipped.
+      sel && narrow ? null : jsxs("div", { key: "b", ref: at("bar"), style: { position: "absolute", left: 10, right: sel ? 428 : 10, bottom: 10, display: "flex", flexDirection: "column", gap: 6, zIndex: 2 }, children: [
         replay ? jsxs("div", { "data-testid": "replay", style: { display: "flex", alignItems: "center", gap: 8 }, children: [
           jsx("button", { "aria-label": replay.playing ? "Pause" : "Play", style: { ...T.ctl, width: 28, padding: 0, justifyContent: "center" }, onClick: () => setReplay((r) => ({ ...r, playing: !r.playing })), children: replay.playing ? "❚❚" : "▶" }),
           jsx("input", { type: "range", "aria-label": "Timeline", min: span[0], max: span[1], step: 3600, value: Math.round(replay.t), style: { flex: 1, minWidth: 80, accentColor: th.ink },
@@ -311,14 +398,25 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
           jsx("span", { style: { font: `11px ${F.mono}`, color: th.off, minWidth: 92, fontVariantNumeric: "tabular-nums" }, children: fmtDate(replay.t) }),
           jsx("button", { "aria-label": "Stop replay", style: { ...T.ctl, width: 28, padding: 0, justifyContent: "center" }, onClick: () => setReplay(null), children: svgI(ICON.close) }),
         ] }) : null,
-        jsxs("div", { style: { display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: "0 -10px", padding: "0 10px", ...T.fade }, children: [
-          jsx("span", { title: V.hint, style: { ...T.key, marginRight: 2 }, children: "View" }),
-          ...VIEWS.map((v) => jsx("button", { key: v.id, "data-view": v.id, title: v.hint, "aria-pressed": view === v.id, onClick: () => setView(v.id), style: T.on(view === v.id), children: v.name })),
-          jsx("span", { style: T.sep }), jsx("span", { style: { ...T.key, marginRight: 2 }, children: "Colour" }),
-          ...LENSES.map((l) => jsx("button", { key: l.id, "data-lens": l.id, "aria-pressed": lensId === l.id, onClick: () => setLensId(l.id), style: T.on(lensId === l.id), children: l.name })),
-          replay ? null : jsx("span", { style: T.sep }),
-          replay ? null : jsx("button", { "aria-label": "Watch it learn", onClick: () => { setSel(null); setReplay({ t: span[0], playing: true }); }, style: T.ctl, children: "▶ Watch it learn" }),
-        ] }),
+        ...(() => {
+          const chips = S.groups.map((G) => { const picked = areas.has(G.id);
+            // like Sound Atlas, a chip flies the map to what it picks
+            const onClick = () => { setSel(null); toggleArea(G.id); const next = new Set(areas); picked ? next.delete(G.id) : next.add(G.id); const A = atlas.current; if (!A) return; next.size ? A.flyToIds([...(S.hubSort === S.id ? [...next].map((id) => "f:" + id) : []), ...data.tracks.filter((t) => next.has(S.of(t))).map((t) => t.id)], 700) : A.fitAll(600); };
+            return jsxs("button", { key: G.id, "data-area": G.id, title: G.ask, "aria-pressed": picked, onClick,
+              style: picked ? { ...T.ctl, background: hue(G), borderColor: hue(G), color: "#0d1112" } : T.ctl,
+              children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: picked ? "#0d1112" : hue(G) } }), G.name,
+                jsx("small", { style: picked ? { ...T.count, color: "#0d1112", opacity: 0.75 } : T.count, children: G.count })] }); });
+          const pins = [
+            delta ? jsxs("button", { key: "pin-since", "data-testid": "since", title: "Since you last looked", "aria-pressed": since, onClick: () => { setSince((v) => !v); if (!since) atlas.current?.flyToIds(delta.ids, 700); }, style: T.on(since),
+              children: [narrow ? "✦ Since" : "✦ Since you last looked", jsx("small", { style: since ? { ...T.count, color: th.bg, opacity: 0.75 } : T.count, children: `+${delta.fresh.length} · ${delta.used.length} used` })] }) : null,
+            replay ? null : jsx("button", { key: "pin-watch", "aria-label": "Watch it learn", onClick: () => { setSel(null); setReplay({ t: span[0], playing: true }); }, style: T.ctl, children: narrow ? "▶ Learn" : "▶ Watch it learn" }),
+          ].filter(Boolean);
+          const pill = jsx(SortPill, { key: "sort", sorts, S, night, onPick: setSort });
+          const scroll = (key, kids) => jsx("div", { key, style: { flex: 1, minWidth: 0, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: "0 -10px 0 0", padding: "0 10px 0 0", ...T.fade }, children: kids });
+          if (!narrow) return [jsxs("div", { key: "row", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, jsx("span", { key: "s0", style: T.sep }), scroll("chips", [...chips, pins.length ? jsx("span", { key: "s1", style: T.sep }) : null, ...pins])] })];
+          return [jsxs("div", { key: "r1", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, jsx("span", { key: "sp", style: { flex: 1 } }), ...pins] }),
+            jsx("div", { key: "r2", style: { display: "flex", margin: "0 -10px", padding: "0 10px" }, children: scroll("chips", chips) })];
+        })(),
       ] }),
       peek ? jsxs("div", { key: "h", "data-testid": "peek", style: { position: "absolute", left: Math.max(8, Math.min(peek.x - 140, peek.w - 288)), top: Math.max(8, peek.y - 200), width: 280, padding: "12px 14px",
         ...T.sheet, borderRadius: 14, pointerEvents: "none", zIndex: 5, font: `12px/1.4 ${F.sans}` }, children: [
@@ -330,7 +428,8 @@ export function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1
       sel ? jsx(Card, { key: "c", node: sel, data, graph: q.data, onPick: pick, th, mode, narrow, cardRef: at("card") }) : null,
     ];
   }
-  return jsxs("div", { ref: box, "data-testid": "memory-atlas", style: { position: "relative", height, minHeight: 0, overflow: "hidden", background: th.bg, color: th.ink, colorScheme: mode, font: `13px ${F.sans}` }, children: [body, top].flat() });
+  const vars = { "--ink": th.ink, "--mute": th.mute, "--line2": th.line2, ...SORT_VARS[mode] };
+  return jsxs("div", { ref: box, "data-testid": "memory-atlas", className: "ma-root", style: { ...vars, position: "relative", height, minHeight: 0, overflow: "hidden", background: th.bg, color: th.ink, colorScheme: mode, font: `13px ${F.sans}` }, children: [body, top].flat() });
 }
 
 // Opens like the star map: a popup over the app, not a page. It is the host's own Dialog (SDK), so the scrim,

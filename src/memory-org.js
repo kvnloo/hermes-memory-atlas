@@ -9,7 +9,7 @@
 //   leaf   = the skill or memory, oldest -> newest outward.
 // Views re-place the same leaves (atlas.js morphs every dot to its new spot): "purpose" is the wheel above; "time" is
 // the desktop star map's own axis (radius = last active, oldest at the core, date rings) with angle kept = purpose.
-import { WHEEL, WHEEL_BY_ID, classify } from "./taxonomy.js";
+import { WHEEL, WHEEL_BY_ID, classify, PROOF } from "./taxonomy.js";
 
 export const ORIGIN = { agent: [0, "agent-made"], learn: [1, "taught (/learn)"], used: [2, "installed"], memory: [0, "agent notes"], profile: [1, "about you"] };
 const TINTS = [[0, 6], [14, 12], [-14, -8], [8, -10], [-8, 10], [18, 0], [-18, 4]];
@@ -103,4 +103,50 @@ export function dateRings(t0, t1) {
     for (d.setUTCMonth(d.getUTCMonth() + 1); d.getTime() / 1000 < t1; d.setUTCMonth(d.getUTCMonth() + step)) out.push([d.getTime() / 1000, fmt(d.getTime() / 1000, step >= 12 ? { year: "numeric" } : { month: "short", year: "2-digit" })]); }
   const k = Math.ceil(out.length / 6);
   return out.filter((_, i) => i % k === 0);
+}
+
+// --- sorts: one choice says where a dot sits, what colour it is and what the chips filter by -------------------------
+// Like Sound Atlas's Sort (Emotions, Key, Tempo...): every sort except Time makes its own groups ring 1, with purpose
+// and family nested inside, so switching sort refiles the same dots (atlas.js glides each to its new wedge) and the chips
+// always speak the sort's language. Colour means the sort, never decoration:
+//   Purpose  the wheel's hues                Time   brightness = how recent (the star map's rule), placed on its axis
+//   Use      warmth = how often it is used   Origin one hue per source      Proof  green = it carries receipts
+// Time keeps the star map's geometry (radius = last active, angle = purpose), so its hubs are still the purpose wedges;
+// a hub tapped there filters by purpose (hubSort), and the chips below filter by recency.
+const DAY = 86400;
+const band = (id, name, night, color, ask) => ({ id, name, night, color, ask });
+const TIME_BANDS = [ // dim and far = long ago, bright = just now; day colours run the other way on a light plate
+  band("earlier", "Earlier", "#5d6c8f", "#b9c2d6", "more than 3 months before the latest"), band("quarter", "3 months", "#7d93c4", "#8d9cc0", "within 3 months"),
+  band("month", "Last month", "#a3baf0", "#5d73a8", "within 30 days"), band("week", "Last week", "#cddcff", "#33508f", "within 7 days"), band("day", "Last day", "#ffffff", "#14286b", "within a day of the latest"),
+];
+const USE_BANDS = [ // embers: cold grey = never reached for, gold = reached for constantly
+  band("never", "Never", "#77716a", "#a9a398", "not used yet"), band("once", "Once", "#a07a4c", "#9c7244", "used once"),
+  band("few", "A few", "#cf8f3c", "#b8741c", "2-4 uses"), band("often", "Often", "#f2ab3a", "#c47a08", "5-19 uses"), band("constant", "Constantly", "#ffd36b", "#a35f00", "20+ uses"),
+];
+const ORIGIN_BANDS = [ // who put it there: the agent (Agents' teal), you teaching it (Think's violet), the box (neutral), notes (amber)
+  band("agent", "Agent-made", "#5fd3dc", "#2b8a93", "the agent wrote it"), band("learn", "Taught", "#b59cff", "#6d4bc4", "you taught it (/learn)"),
+  band("used", "Installed", "#a9a398", "#7d786e", "came installed"), band("memory", "Agent notes", "#ff9f43", "#d9480f", "what the agent noted"),
+  band("profile", "About you", "#ffc2a0", "#b0552a", "what it knows about you"),
+];
+const PROOF_BANDS = [band("proven", "Proven", "#4fd69a", "#1f8a5b", "receipts, gates, qualification"), band("unproven", "Unproven", "#77716a", "#a9a398", "no proof attached")];
+const RING2_TINT = [[0, 6], [14, 12], [-14, -8], [8, -10], [-8, 10], [18, 0], [-18, 4], [10, -4]];
+const useBand = (n) => { const u = n.useCount ?? 0; return u <= 0 ? "never" : u === 1 ? "once" : u < 5 ? "few" : u < 20 ? "often" : "constant"; };
+function regroup(data, bands, of) {
+  const byId = {}; bands.forEach((b, i) => { byId[b.id] = { ...b, i, count: 0 }; });
+  for (const t of data.tracks) byId[of(t)].count++;
+  const path = (t) => { const w = WHEEL_BY_ID[t.gid]; return [[t.gid, w.name, w.i, RING2_TINT[w.i]], [t.a[0], t.a[1], t.a[2]]]; }; // ring 2 = purpose, ring 3 = family
+  return { org: { byId, of, path, rows: data.org.rows }, groups: bands.map((b) => byId[b.id]).filter((G) => G.count) };
+}
+export function makeSorts(data) {
+  const ts = data.tracks.map((t) => t.node.timestamp ?? 0).filter(Boolean), t1 = ts.length ? Math.max(...ts) : 0;
+  const timeOf = (t) => { const d = t1 - (t.node.timestamp ?? 0); return d <= DAY ? "day" : d <= 7 * DAY ? "week" : d <= 30 * DAY ? "month" : d <= 91 * DAY ? "quarter" : "earlier"; };
+  const timeById = {}; TIME_BANDS.forEach((b, i) => { timeById[b.id] = { ...b, i, count: 0 }; }); for (const t of data.tracks) timeById[timeOf(t)].count++;
+  const purpose = { id: "purpose", name: "Purpose", legend: "what it's for", org: data.org, groups: data.groups, of: (t) => t.gid, hubSort: "purpose", hubOf: (t) => t.gid, color: null };
+  const time = { id: "time", name: "Time", legend: "long ago ↔ just now", org: data.timeOrg, groups: TIME_BANDS.map((b) => timeById[b.id]).filter((G) => G.count), of: timeOf,
+    hubSort: "purpose", hubOf: (t) => t.gid, color: (night) => (t) => { const G = timeById[timeOf(t)]; return night ? G.night : G.color; } };
+  const mk = (id, name, legend, bands, of) => { const r = regroup(data, bands, of); return { id, name, legend, ...r, of, hubSort: id, hubOf: of, color: null }; };
+  return [purpose, time,
+    mk("use", "Use", "never ↔ constantly", USE_BANDS, (t) => useBand(t.node)),
+    mk("origin", "Origin", "who put it there", ORIGIN_BANDS, (t) => originOf(t.node)),
+    mk("proof", "Proof", "receipts or not", PROOF_BANDS, (t) => (PROOF.test(t.id) ? "proven" : "unproven"))];
 }

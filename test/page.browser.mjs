@@ -20,7 +20,7 @@ await p.addInitScript((v) => { if (!sessionStorage.getItem("seeded")) { localSto
 // live pulse: from the third fetch on, the graph reports one skill used just now
 let fetches = 0;
 await p.route("**/graph.json", async (r) => { fetches++; const g = structuredClone(G0); if (fetches > 2) { const n = g.nodes.find((x) => x.id === "github") ?? g.nodes.find((x) => x.kind !== "memory"); n.useCount = (n.useCount ?? 0) + 1; n.timestamp = Math.floor(Date.now() / 1000); } await r.fulfill({ json: g }); });
-const errs = []; p.on("pageerror", (e) => errs.push(e.message));
+const errs = []; p.on("pageerror", (e) => errs.push((e.stack || e.message).split("\n").slice(0, 4).join(" ")));
 await p.goto(`${base}/index.html`);
 const popup = p.locator("[role=dialog][aria-label='Memory Atlas']");
 ok(!(await popup.count()), "closed until asked");
@@ -105,6 +105,11 @@ async function compare(ref) {
     // reference: overview, one feel picked (the filter), one track open (the sheet)
     const r = await b.newPage(o); await r.goto(ref); await r.waitForFunction(() => window.__sa?.A?.graph, null, { timeout: 60000 }); await r.waitForTimeout(2500);
     await r.screenshot({ path: join(out, `ref-${tag}-overview.png`) }); const ro = await r.evaluate(styles, "body");
+    // the Sort menu, open: the reference opens it only once its listening data has loaded (openSort -> soundReady)
+    for (let i = 0; i < 4 && !(await r.locator("#sortmenu.on").count()); i++) { await r.waitForTimeout(i ? 4000 : 0); await r.locator("#sortbtn").click(); await r.waitForTimeout(700); }
+    const refSort = await r.locator("#sortmenu.on").count(); if (!refSort) console.log(`skip compare ${tag}: reference Sort menu needs its listening data, which did not load`);
+    await r.screenshot({ path: join(out, `ref-${tag}-sort.png`) }); const rso = await r.evaluate(styles, "body");
+    if (refSort) { await r.locator("#sortbtn").click(); await r.waitForTimeout(400); }
     await r.locator("#chips .chip.feel").nth(1).click(); await r.waitForTimeout(1200);
     await r.screenshot({ path: join(out, `ref-${tag}-filter.png`) }); const rf = await r.evaluate(styles, "body");
     await r.evaluate(() => { const t = window.__sa.result?.[0] ?? window.__sa.all[0]; window.__sa.select(t); }); await r.waitForTimeout(1500);
@@ -121,8 +126,12 @@ async function compare(ref) {
     const xy = await q.evaluate((id) => { const c = document.querySelector("[data-testid=memory-atlas] canvas"), s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; }, id);
     if (tag === "phone") await q.touchscreen.tap(xy.x, xy.y); else await q.mouse.click(xy.x, xy.y); await q.waitForTimeout(1000);
     await q.screenshot({ path: join(out, `ours-${tag}-selected.png`) }); const os = await q.evaluate(styles, "[role=dialog]");
+    await q.keyboard.press("Escape"); await q.waitForTimeout(300); // Esc closes the popup; reopen clean (no card)
+    if (!(await q.locator("[data-testid=memory-atlas]").count())) { await q.getByRole("button", { name: "Memory Atlas" }).click(); await q.waitForTimeout(1500); }
+    await q.getByTestId("sort").click(); await q.waitForTimeout(700);
+    await q.screenshot({ path: join(out, `ours-${tag}-sort.png`) }); const oso = await q.evaluate(styles, "[role=dialog]");
     await q.close();
-    await writeFile(join(out, `styles-${tag}.json`), JSON.stringify({ ref: { overview: ro, filter: rf, selected: rs }, ours: { overview: oo, filter: of, selected: os } }, null, 1));
+    await writeFile(join(out, `styles-${tag}.json`), JSON.stringify({ ref: { overview: ro, filter: rf, selected: rs, sort: rso }, ours: { overview: oo, filter: of, selected: os, sort: oso } }, null, 1));
     ok(true, `compare ${tag}: shots + styles in ${out}`);
   }
 }
@@ -154,22 +163,51 @@ async function magic(p, tag) {
   const s1 = await A((A) => A.cam.s); ok(s1 > s0 * 1.15, `${tag}: a chip flies the map to its area (zoom ${s0.toFixed(2)} -> ${s1.toFixed(2)})`);
   await shot(p, `${tag}-filter`);
   await chip.click(); await p.waitForTimeout(300);
+  const ring = await p.evaluate(() => [...document.querySelectorAll("[data-area]")].map((b) => getComputedStyle(b).borderTopColor));
+  ok(new Set(ring).size === 1, `${tag}: an unpicked chip keeps the line2 border (${[...new Set(ring)].join(" / ")})`);
   // the map is the filter too: tap a wedge's hub
   if (tag === "desktop") { await A((A) => A.fitAll(0)); await p.waitForTimeout(400); await tap("f:think"); await p.waitForTimeout(900);
     ok((await p.locator("[data-area=think]").getAttribute("aria-pressed")) === "true", `${tag}: tapping the Think wedge on the map filters to it (${await count()})`);
     await p.locator("[data-area=think]").click(); await A((A) => A.fitAll(0)); await p.waitForTimeout(400); }
-  // lenses recolour, keyed
-  for (const l of ["kind", "use", "origin", "proven"]) { await p.locator(`[data-lens=${l}]`).click(); await p.waitForTimeout(500);
-    ok(await p.getByTestId("lens-key").count(), `${tag}: ${l} lens shows its key`); if (tag === "desktop" || l === "use") await shot(p, `${tag}-lens-${l}`); }
-  await p.locator("[data-lens=area]").click();
-  // Time: the star map's axis as a view
-  await p.locator("[data-view=time]").click(); await p.waitForTimeout(1800);
+  // Sort (Sound Atlas's Sort pill): one choice refiles every dot, recolours it by the sort's meaning and re-words the chips
+  const sortTo = async (id) => { await p.getByTestId("sort").click(); await p.waitForTimeout(350); await p.locator(`.ma-menu [data-sort=${id}]`).click(); await p.waitForTimeout(1600); };
+  const name = await p.getByTestId("sort-name").evaluate((b) => ({ text: b.textContent, hues: new Set([...b.children].map((c) => getComputedStyle(c).color)).size }));
+  ok(name.text === "Purpose" && name.hues >= 5, `${tag}: the pill spells Purpose in the wheel's hues (${JSON.stringify(name)})`);
+  await p.getByTestId("sort").click(); await p.waitForTimeout(400);
+  const menu = await p.evaluate(() => { const m = document.querySelector(".ma-menu"), on = m?.querySelector("button.on"), r = m?.getBoundingClientRect(), pill = document.querySelector("[data-testid=sort]").getBoundingClientRect();
+    return { rows: m?.querySelectorAll("[data-sort]").length, on: on?.dataset.sort, filled: on?.classList.contains("inked"), above: r && r.bottom <= pill.top + 1, opacity: m && getComputedStyle(m).opacity }; });
+  ok(menu.rows === 5 && menu.on === "purpose" && menu.filled && menu.above && +menu.opacity > 0.9, `${tag}: the menu opens above the pill, the chosen row already filled (${JSON.stringify(menu)})`);
+  if (tag === "desktop") await shot(p, `${tag}-sort-menu`);
+  await p.getByTestId("sort").click(); await p.waitForTimeout(400);
+  ok(!(await p.locator(".ma-menu").count()), `${tag}: tapping the pill again folds the menu`);
+  const pos = async () => A((A) => Object.fromEntries(A.graph.leaves.map((n) => [n.id, [Math.round(n.x), Math.round(n.y)]])));
+  const p0 = await pos();
+  for (const [id, want] of [["use", "never"], ["origin", "agent"], ["proof", "proven"]]) {
+    await sortTo(id);
+    const chips = await p.evaluate(() => [...document.querySelectorAll("[data-area]")].map((b) => [b.dataset.area, +b.textContent.match(/\d+$/)[0]]));
+    const p1 = await pos(), moved = Object.keys(p1).filter((k) => String(p1[k]) !== String(p0[k])).length;
+    ok(chips.some(([k]) => k === want) && chips.reduce((a, [, n]) => a + n, 0) === total && moved > total / 2,
+      `${tag}: Sort ${id} re-words the chips (${chips.map(([k, n]) => k + " " + n).join(", ")}) and refiles ${moved} of ${total} dots`);
+    if (tag === "desktop" || id === "use") await shot(p, `${tag}-sort-${id}`);
+  }
+  const pc = p.locator("[data-area=proven]"), pn = +(await pc.textContent()).match(/\d+$/)[0];
+  await pc.click(); await p.waitForTimeout(700);
+  ok((await count()) === `${pn} of ${total}`, `${tag}: a Proof chip filters to what carries receipts (${await count()})`);
+  await pc.click(); await p.waitForTimeout(300);
+  if (tag === "desktop") { // hold the pill and slide: the menu opens under the finger, let go on a row to choose it
+    const b = await p.getByTestId("sort").boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await p.waitForTimeout(600);
+    const r = await p.locator(".ma-menu [data-sort=use]").boundingBox(); await p.mouse.move(r.x + 30, r.y + r.height / 2, { steps: 6 }); await p.waitForTimeout(200);
+    const hot = await p.locator(".ma-menu [data-sort=use]").getAttribute("class"); await p.mouse.up(); await p.waitForTimeout(1600);
+    ok(/hot/.test(hot) && /lit/.test(hot) && (await p.getByTestId("sort-name").textContent()) === "Use", `${tag}: hold-and-slide picks a sort on release (${hot})`);
+  }
+  // Time: the star map's axis as a sort
+  await sortTo("time");
   const tv = await A((A) => { const L = A.graph.leaves.filter((n) => n.t.node.timestamp).sort((a, b) => a.t.node.timestamp - b.t.node.timestamp), r = (n) => Math.hypot(n.x, n.y), q = Math.floor(L.length / 4);
     return { inner: r(L[q]), outer: r(L[L.length - q]), rings: document.querySelectorAll("[data-testid=time-rings] circle").length }; });
-  ok(tv.inner < tv.outer && tv.rings >= 2, `${tag}: Time view puts older inside newer, ${tv.rings} date rings (${JSON.stringify(tv)})`);
-  ok((await p.locator("[data-lens=kind]").getAttribute("aria-pressed")) === "true", `${tag}: Time view colours skills vs memories like the star map`);
+  ok(tv.inner < tv.outer && tv.rings >= 2, `${tag}: Time sort puts older inside newer, ${tv.rings} date rings (${JSON.stringify(tv)})`);
+  ok(await p.locator("[data-area=earlier], [data-area=day], [data-area=week]").count(), `${tag}: Time's chips filter by recency`);
   await shot(p, `${tag}-time`);
-  await p.locator("[data-view=purpose]").click(); await p.waitForTimeout(1500);
+  await sortTo("purpose");
   // watch it learn
   await p.getByRole("button", { name: "Watch it learn" }).click(); await p.waitForTimeout(4000);
   const mid = await count(); ok(/^\d+ of \d+$/.test(mid) && +mid.split(" ")[0] < total, `${tag}: replay mid-way lights only what existed (${mid})`);

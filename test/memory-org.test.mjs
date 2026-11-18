@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { toAtlas, placeByTime, dateRings } from "../src/memory-org.js";
+import { toAtlas, placeByTime, dateRings, makeSorts } from "../src/memory-org.js";
 import { WHEEL, classify, PROOF } from "../src/taxonomy.js";
 import { layout } from "../vendor/sound-atlas/atlas.js";
 
@@ -92,4 +92,24 @@ test("real graph: >=95% filed, neighbour links >=1.5x a random order", { skip: !
   const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648);
   for (let k = 0; k < R; k++) { const o = [...ids]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } sum += adj(o); }
   assert.ok(adj(ids) >= 1.5 * (sum / R), `wheel ${adj(ids)} vs random ${(sum / R).toFixed(1)}`);
+});
+
+test("every sort files every dot once, and a dot sits in (and wears the colour of) the chip that filters it", () => {
+  const data = toAtlas(graph), N = data.tracks.length, sorts = makeSorts(data);
+  assert.deepEqual(sorts.map((S) => S.id), ["purpose", "time", "use", "origin", "proof"]);
+  for (const S of sorts) {
+    assert.equal(S.groups.reduce((n, G) => n + G.count, 0), N, `${S.id}: chip counts add up to every dot`);
+    assert.ok(S.groups.every((G) => G.count > 0 && /^#[0-9a-f]{6}$/.test(G.night) && /^#[0-9a-f]{6}$/.test(G.color)), `${S.id}: no empty chip, every chip has a day and night colour`);
+    const g = layout(data.tracks, S.org); S.org.place?.(g);
+    assert.equal(g.leaves.length, N, `${S.id}: all dots laid out`);
+    if (S.hubSort === S.id) for (const L of g.leaves) assert.equal(L.feel, S.of(L.t), `${S.id}: ${L.id} sits in its chip's wedge`);
+  }
+  const by = Object.fromEntries(sorts.map((S) => [S.id, S]));
+  const t = (id) => data.tracks.find((x) => x.id === id);
+  assert.equal(by.use.of(t("principle-fix-root-causes")), "constant"); // 25 uses
+  assert.equal(by.origin.of(t("blender-moss")), "learn");
+  assert.equal(by.origin.of(t("memory:0:a")), "memory");
+  assert.equal(by.time.of(t("memory:0:a")), "day"); // the latest activity is "now"
+  assert.equal(by.time.of(t("arxiv")), "quarter"); // 46 days before the latest
+  assert.equal(by.time.color(true)(t("memory:0:a")), "#ffffff"); // brightest = most recent, like the star map
 });
