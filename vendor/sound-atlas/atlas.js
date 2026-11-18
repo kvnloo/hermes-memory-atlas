@@ -46,7 +46,8 @@ export function layout(tracks, org = null) {
     if (list) add(F.id, F.name, Fa.id, Fa.name, sid, sname, list, FAMILY_TINT[Fa.id]);
   }
   let slots = 0, last = null;
-  for (const st of styles) { st.cols = Math.max(1, Math.ceil(st.tracks.length / ROWS)); slots += st.cols + (st.feel !== last ? GAP_FEEL : GAP_STYLE); last = st.feel; }
+  const rows = org?.rows ?? ROWS; // host hook: a small catalogue packs fewer rows so its ring keeps the web map's proportions
+  for (const st of styles) { st.cols = Math.max(1, Math.ceil(st.tracks.length / rows)); slots += st.cols + (st.feel !== last ? GAP_FEEL : GAP_STYLE); last = st.feel; }
   const step = TAU / Math.max(slots, 1);
   const R4 = Math.max(240, (slots * SPACING) / TAU);
   const radii = [0, R4 * 0.3, R4 * 0.55, R4 * 0.8, R4];
@@ -65,7 +66,7 @@ export function layout(tracks, org = null) {
   }
   const angle = (n) => (n.level === 4 ? n.a : n.level === 3 ? (n.a0 + n.a1) / 2 : (angle(n.children[0]) + angle(n.children[n.children.length - 1])) / 2);
   for (const n of byId.values()) if (n.level > 0 && n.level < 4) { n.a = angle(n); n.x = Math.cos(n.a) * radii[n.level]; n.y = Math.sin(n.a) * radii[n.level]; }
-  return { root, byId, leaves, styles, R4, radii, step, outer: R4 + 14 + ROWS * SPACING, colors: org?.byId ?? null };
+  return { root, byId, leaves, styles, R4, radii, step, outer: R4 + 14 + rows * SPACING, colors: org?.byId ?? null };
 }
 
 // A TV's dancing tracks on the GPU: each dot's undanced position, radius, seed, colour and group upload once per dot
@@ -150,7 +151,7 @@ void main() {
 // dancing frame clears instead of filling ~3.5M device px twice before the first dot. Perf climb round 2 (Boat UHD 620,
 // 8 reps): dance 1% low 66.7 -> 33.4 ms, 0.1% low 83.3 -> 50 ms, 35 -> 56 fps, same pixels. ?c=nocssbg restores the fills.
 const CSSBG = !new URLSearchParams(globalThis.location?.search ?? "").get("c")?.split(",").includes("nocssbg");
-export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false, palette = null }) {
+export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false }) {
   // Two layers: `layer` caches the static atlas (bands, edges, dots, nodes, labels) and is only
   // redrawn when the camera, data or an animation changes it; playback then costs one blit plus
   // the beat ring and pills per frame.
@@ -172,8 +173,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
   let lens = null, links = null, linkK = 1;
   const wedge = { id: null, g: null, a0: 0, a1: 0 };
   let tween = null, vel = null, lit = null, focusId = "root", featured = [], playing = null, bloom0 = performance.now(), raf = 0, last = performance.now();
-  // `palette(theme)` lets a host (the Hermes desktop theme) supply bg/ink/mute/dim/line/panel.
-  const pal = () => palette?.(theme) ?? (theme === "dark"
+  const pal = () => (theme === "dark"
     ? { bg: "#0d1112", ink: "#ece8df", mute: "#8f8a80", dim: "#39403f", line: "#2a3033", panel: "rgba(16,21,22,.86)" }
     : { bg: "#f4f2ed", ink: "#1b1a17", mute: "#8a857a", dim: "#cfcbc1", line: "#dedad1", panel: "rgba(250,249,246,.9)" });
   // A node's colour: its ring-1 hue, shifted by its ring-2 tint (cached; the renderer batches by string).
@@ -452,6 +452,7 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
   function kick() { if (!raf) raf = requestAnimationFrame(frame); }
   function frame(now) {
     raf = 0;
+    if (!canvas.isConnected || !canvas.width || !canvas.height) return; // host unmounted or hid the map (Hermes popup closed)
     const dt = clamp(now - last, 0, 64); last = now; // rAF timestamps can predate performance.now() at kick time
     let busy = false;
     if (tween) {

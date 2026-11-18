@@ -1,7 +1,7 @@
 // src/plugin.js
 import { jsx, jsxs } from "react/jsx-runtime";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, EmptyState, GlyphSpinner, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA, host, useQuery, useTheme } from "@hermes/plugin-sdk";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Button, Codicon, Dialog, DialogContent, DialogTitle, EmptyState, GlyphSpinner, PALETTE_AREA, TITLEBAR_AREAS, useQuery } from "@hermes/plugin-sdk";
 
 // vendor/sound-atlas/taxonomy.js
 var FEELS = [
@@ -270,19 +270,20 @@ function layout(tracks, org = null) {
     styles.push(st);
   };
   if (org) {
-    const rows = [...groups.values()].map((list) => {
+    const rows2 = [...groups.values()].map((list) => {
       const t = list[0], [a, b] = org.path(t), G = org.byId[org.of(t)];
       return { G, a, b, list };
     });
-    rows.sort((x, y) => x.G.i - y.G.i || x.a[2] - y.a[2] || String(x.a[0]).localeCompare(y.a[0]) || x.b[2] - y.b[2] || String(x.b[0]).localeCompare(y.b[0]));
-    for (const r of rows) add(r.G.id, r.G.name, r.a[0], r.a[1], r.b[0], r.b[1], r.list, r.a[3]);
+    rows2.sort((x, y) => x.G.i - y.G.i || x.a[2] - y.a[2] || String(x.a[0]).localeCompare(y.a[0]) || x.b[2] - y.b[2] || String(x.b[0]).localeCompare(y.b[0]));
+    for (const r of rows2) add(r.G.id, r.G.name, r.a[0], r.a[1], r.b[0], r.b[1], r.list, r.a[3]);
   } else for (const F of FEELS) for (const Fa of FAMILIES) for (const [sid, sname] of Fa.styles) {
     const list = groups.get(`${F.id}|${Fa.id}|${sid}`);
     if (list) add(F.id, F.name, Fa.id, Fa.name, sid, sname, list, FAMILY_TINT[Fa.id]);
   }
   let slots = 0, last = null;
+  const rows = org?.rows ?? ROWS;
   for (const st of styles) {
-    st.cols = Math.max(1, Math.ceil(st.tracks.length / ROWS));
+    st.cols = Math.max(1, Math.ceil(st.tracks.length / rows));
     slots += st.cols + (st.feel !== last ? GAP_FEEL : GAP_STYLE);
     last = st.feel;
   }
@@ -313,7 +314,7 @@ function layout(tracks, org = null) {
     n.x = Math.cos(n.a) * radii[n.level];
     n.y = Math.sin(n.a) * radii[n.level];
   }
-  return { root, byId, leaves, styles, R4, radii, step, outer: R4 + 14 + ROWS * SPACING, colors: org?.byId ?? null };
+  return { root, byId, leaves, styles, R4, radii, step, outer: R4 + 14 + rows * SPACING, colors: org?.byId ?? null };
 }
 var GROUPS = 16;
 var rowOff = (n) => n.parent?.rm && n.r ? (n.r - n.parent.rm) * ((n.pr ?? Math.hypot(n.px ?? n.x, n.py ?? n.y)) / n.r) : 0;
@@ -371,7 +372,7 @@ void main() {
     return v;
   };
   const pa = new Float32Array(GROUPS * 4), pb = new Float32Array(GROUPS * 4), pc = new Float32Array(GROUPS * 4);
-  let count = 0, groups = [], src = null;
+  let count2 = 0, groups = [], src = null;
   return {
     get src() {
       return src;
@@ -401,7 +402,7 @@ void main() {
           o += 12;
         }
       }
-      count = o / 12;
+      count2 = o / 12;
       gl.bufferData(gl.ARRAY_BUFFER, f.subarray(0, o), gl.STATIC_DRAW);
     },
     dance(t, w, h, poses, dpos) {
@@ -427,12 +428,12 @@ void main() {
       gl.uniform4fv(uB, pb);
       gl.uniform4fv(uC, pc);
       gl.uniform1f(uD, dpos);
-      gl.drawArrays(gl.POINTS, 0, count);
+      gl.drawArrays(gl.POINTS, 0, count2);
     }
   };
 }
 var CSSBG = !new URLSearchParams(globalThis.location?.search ?? "").get("c")?.split(",").includes("nocssbg");
-function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false, palette = null }) {
+function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false }) {
   const screen = canvas.getContext("2d"), layer = document.createElement("canvas"), lctx = layer.getContext("2d");
   let ctx = screen, layerKey = "", gen = 0;
   const fly = lite ? document.createElement("canvas") : null, fctx = fly?.getContext("2d");
@@ -455,7 +456,7 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
   let lens = null, links = null, linkK = 1;
   const wedge = { id: null, g: null, a0: 0, a1: 0 };
   let tween = null, vel = null, lit = null, focusId = "root", featured = [], playing = null, bloom0 = performance.now(), raf = 0, last = performance.now();
-  const pal = () => palette?.(theme) ?? (theme === "dark" ? { bg: "#0d1112", ink: "#ece8df", mute: "#8f8a80", dim: "#39403f", line: "#2a3033", panel: "rgba(16,21,22,.86)" } : { bg: "#f4f2ed", ink: "#1b1a17", mute: "#8a857a", dim: "#cfcbc1", line: "#dedad1", panel: "rgba(250,249,246,.9)" });
+  const pal = () => theme === "dark" ? { bg: "#0d1112", ink: "#ece8df", mute: "#8f8a80", dim: "#39403f", line: "#2a3033", panel: "rgba(16,21,22,.86)" } : { bg: "#f4f2ed", ink: "#1b1a17", mute: "#8a857a", dim: "#cfcbc1", line: "#dedad1", panel: "rgba(250,249,246,.9)" };
   const tints = /* @__PURE__ */ new Map();
   let dk = 0, poses = null, tufts = /* @__PURE__ */ new Map(), dpos = 0, motion = true, lblK = 1, danceK = 0;
   let form = null, fe = 0;
@@ -1004,6 +1005,7 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
   }
   function frame(now) {
     raf = 0;
+    if (!canvas.isConnected || !canvas.width || !canvas.height) return;
     const dt = clamp(now - last, 0, 64);
     last = now;
     let busy = false;
@@ -1830,7 +1832,7 @@ function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent
 }
 
 // src/memory-org.js
-var MAX_GROUPS = 12;
+var MAX_GROUPS = 8;
 var HUES = [
   ["#7b3fa0", "#c38bff"],
   ["#d6453d", "#ff6b5f"],
@@ -1841,54 +1843,73 @@ var HUES = [
   ["#2b8a93", "#5fd3dc"],
   ["#8a6d1f", "#e6c35a"],
   ["#4f5fb8", "#9aa8ff"],
-  ["#a0522d", "#ff9f6b"],
-  ["#3d7f2f", "#8fdc6e"],
-  ["#5d6a8c", "#9aa8cc"]
+  ["#a0522d", "#ff9f6b"]
 ];
-var ORIGIN = {
-  agent: ["agent", "agent-made", 0, [0, 6]],
-  learn: ["learn", "/learn", 1, [14, 12]],
-  used: ["used", "installed", 2, [-14, -8]],
-  memory: ["memory", "agent notes", 0, [0, 6]],
-  profile: ["profile", "about you", 1, [-16, 10]]
-};
-var BANDS2 = [[0, "unused"], [1, "1-4 uses"], [5, "5-19 uses"], [20, "20+ uses"]];
-var pretty = (s) => s === "skills" ? "Uncategorised" : s.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
-var month = (ts) => ts ? new Date(ts * 1e3).toISOString().slice(0, 7) : "undated";
+var ORIGIN = { agent: [0, "agent-made"], learn: [1, "taught (/learn)"], used: [2, "installed"], memory: [0, "agent notes"], profile: [1, "about you"] };
+var TINTS = [[0, 6], [14, 12], [-14, -8], [8, -10], [-8, 10], [18, 0], [-18, 4]];
+var pretty = (s) => s.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+var tok = (id, k) => String(id).split(/[-_:]/)[k] ?? "";
+var originOf = (n) => n.kind === "memory" ? n.memorySource === "profile" ? "profile" : "memory" : n.createdBy === "agent" ? "agent" : n.createdBy === "learn" ? "learn" : "used";
+var count = (xs, f) => xs.reduce((m, x) => {
+  const k = f(x);
+  return m.set(k, (m.get(k) ?? 0) + 1);
+}, /* @__PURE__ */ new Map());
 function toAtlas(graph) {
   const nodes = graph?.nodes ?? [];
-  const counts = /* @__PURE__ */ new Map();
-  for (const n of nodes) counts.set(n.category, (counts.get(n.category) ?? 0) + 1);
-  const ranked = [...counts.entries()].sort((a, b) => a[0] === "memory" ? -1 : b[0] === "memory" ? 1 : b[1] - a[1] || a[0].localeCompare(b[0]));
+  const N = nodes.length;
+  const isLoose = (n) => n.kind !== "memory" && (!n.category || n.category === "skills");
+  const prefixN = count(nodes.filter(isLoose), (n) => tok(n.id, 0));
+  const big = Math.max(8, Math.ceil(N * 0.025));
+  const areaOf = (n) => n.kind === "memory" ? "memory" : !isLoose(n) ? n.category : prefixN.get(tok(n.id, 0)) >= big ? "~" + tok(n.id, 0) : "skills";
+  const ranked = [...count(nodes, areaOf).entries()].sort((a, b) => a[0] === "memory" ? -1 : b[0] === "memory" ? 1 : b[1] - a[1] || a[0].localeCompare(b[0]));
   const keep = ranked.length > MAX_GROUPS ? ranked.slice(0, MAX_GROUPS - 1) : ranked;
   const kept = new Set(keep.map(([c]) => c));
   const groups = keep.map(([c]) => c);
   if (kept.size < ranked.length) groups.push("other");
+  const name = (id) => id === "other" ? "Other" : id === "skills" ? "Uncategorised" : id === "memory" ? "Memory" : pretty(id.replace(/^~/, ""));
   const byId = {};
   groups.forEach((id, i) => {
     const [color, night] = HUES[i % HUES.length];
-    byId[id] = { i, id, name: id === "other" ? "Other" : pretty(id), color, night, count: 0 };
+    byId[id] = { i, id, name: name(id), color, night, count: 0 };
   });
-  const memory = new Map((graph?.memory ?? []).map((m, i) => [i, m]));
+  const gidOf = (n) => kept.has(areaOf(n)) ? areaOf(n) : "other";
+  const gids = nodes.map(gidOf);
+  const gN = count(gids, (g) => g);
+  const famKey = (n, g) => n.kind === "memory" ? originOf(n) : tok(n.id, g.startsWith("~") ? 1 : 0) || n.id;
+  const keyN = count(nodes.map((n, i) => gids[i] + "|" + famKey(n, gids[i])), (k) => k);
+  const fam = nodes.map((n, i) => {
+    const g = gids[i];
+    if (n.kind === "memory") {
+      const o = originOf(n);
+      return [o, ORIGIN[o][1], ORIGIN[o][0]];
+    }
+    if (gN.get(g) <= 8) return ["all", byId[g].name, 0];
+    const k = famKey(n, g), m = keyN.get(g + "|" + k);
+    return m >= Math.max(3, Math.ceil(gN.get(g) / 12)) ? [k, pretty(k), -m] : ["more", "more", 1e9];
+  });
+  const famSize = count(fam.map((f, i) => gids[i] + "|" + f[0]), (k) => k);
+  const famIdx = /* @__PURE__ */ new Map();
+  const partN = count(nodes.map((n, i) => gids[i] + "|" + fam[i][0] + "|" + originOf(n)), (k) => k);
   const tracks = nodes.map((n, i) => {
-    const gid = kept.has(n.category) ? n.category : "other";
+    const gid = gids[i], f = fam[i], fk = gid + "|" + f[0], o = originOf(n);
     byId[gid].count++;
-    const origin = n.kind === "memory" ? n.memorySource === "profile" ? "profile" : "memory" : n.createdBy === "agent" ? "agent" : n.createdBy === "learn" ? "learn" : "used";
-    const band = BANDS2.findLast(([lo]) => (n.useCount ?? 0) >= lo);
+    if (!famIdx.has(fk)) famIdx.set(fk, famIdx.size);
+    const split = n.kind !== "memory" && famSize.get(fk) >= 12 && partN.get(fk + "|" + o) >= 4;
     return {
       id: n.id,
       title: n.label,
       node: n,
       gid,
+      origin: ORIGIN[o][1],
       // atlas.js: `bpm` orders a style's leaves inner -> outer; `src` "web" rings the dot, "shortlist" enlarges it.
       bpm: n.timestamp ?? 0,
       src: n.pinned ? "shortlist" : n.createdBy === "agent" ? "web" : "",
-      a: ORIGIN[origin],
-      b: n.kind === "memory" ? [month(n.timestamp), month(n.timestamp), -(n.timestamp ?? 0)] : [band[1], band[1], band[0]],
+      a: [f[0], f[1], f[2], TINTS[famIdx.get(fk) % TINTS.length]],
+      b: split ? [o, ORIGIN[o][1], ORIGIN[o][0]] : [f[0], f[1], 0],
       order: i
     };
   });
-  const org = { byId, of: (t) => t.gid, path: (t) => [t.a, t.b] };
+  const org = { byId, of: (t) => t.gid, path: (t) => [t.a, t.b], rows: Math.max(2, Math.min(7, Math.round(N / 250))) };
   const adj = /* @__PURE__ */ new Map();
   const link = (a, b) => {
     if (!adj.has(a)) adj.set(a, /* @__PURE__ */ new Set());
@@ -1904,26 +1925,24 @@ function toAtlas(graph) {
 
 // src/plugin.js
 var ID = "memory-atlas";
-var PATH = "/memory-atlas";
 var rest = null;
+var isOpen = false;
+var subs = /* @__PURE__ */ new Set();
+var setOpen = (v) => {
+  isOpen = typeof v === "function" ? v(isOpen) : v;
+  subs.forEach((f) => f());
+};
+var useOpen = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => isOpen);
+var THEMES = {
+  dark: { bg: "#0d1112", ink: "#ece8df", mute: "#8f8a80", line: "#2a3033", panel: "rgba(16,21,22,.86)" },
+  light: { bg: "#f4f2ed", ink: "#1b1a17", mute: "#8a857a", line: "#dedad1", panel: "rgba(250,249,246,.9)" }
+};
+var THEME_KEY = "memory-atlas.theme";
 var fmtDate = (ts) => ts ? new Date(ts * 1e3).toLocaleDateString(void 0, { day: "numeric", month: "short", year: "numeric" }) : "undated";
-var css = (el, name, fb) => getComputedStyle(el).getPropertyValue(name).trim() || fb;
-function Atlas({ data, mode, onSelect, selected, atlasRef }) {
-  const wrap = useRef(null), canvas = useRef(null);
+function Atlas({ data, mode, onSelect, selected, atlasRef, settled }) {
+  const canvas = useRef(null);
   useEffect(() => {
-    const el = wrap.current;
-    const palette = () => {
-      const ink = getComputedStyle(el).color;
-      return {
-        bg: "transparent",
-        ink,
-        mute: css(el, "--ui-text-tertiary", css(el, "--ui-text-secondary", ink)),
-        dim: css(el, "--ui-text-quaternary", ink),
-        line: css(el, "--ui-stroke-secondary", ink),
-        panel: css(el, "--ui-bg-elevated", "transparent")
-      };
-    };
-    const A = createAtlas({ canvas: canvas.current, palette, onTap: (n) => onSelect(n ?? null) });
+    const A = createAtlas({ canvas: canvas.current, onTap: (n) => onSelect(n ?? null) });
     atlasRef.current = A;
     canvas.current.__atlas = A;
     return () => {
@@ -1933,6 +1952,12 @@ function Atlas({ data, mode, onSelect, selected, atlasRef }) {
   useEffect(() => {
     atlasRef.current?.setTheme(mode);
   }, [mode]);
+  useEffect(() => {
+    const A = atlasRef.current;
+    if (!A || !settled) return;
+    A.resize();
+    if (!selected) A.fitAll(0);
+  }, [settled]);
   useEffect(() => {
     const A = atlasRef.current;
     if (!A) return;
@@ -1952,36 +1977,37 @@ function Atlas({ data, mode, onSelect, selected, atlasRef }) {
       A.setLit(null);
     }
   }, [selected, data]);
-  return jsx("div", { ref: wrap, style: { position: "absolute", inset: 0 }, children: jsx("canvas", { ref: canvas, style: { width: "100%", height: "100%", display: "block", touchAction: "none" } }) });
+  return jsx("canvas", { ref: canvas, style: { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", touchAction: "none" } });
 }
-function Card({ node, data, graph, onPick }) {
+function Card({ node, data, graph, onPick, th, mode }) {
   const n = node.t.node, mem = n.kind === "memory";
   const card = mem ? (graph.memory ?? []).find((m) => m.title === n.label && (m.timestamp ?? null) === (n.timestamp ?? null)) ?? (graph.memory ?? []).find((m) => m.title === n.label) : null;
   const detail = useQuery({ queryKey: [ID, "node", n.id], queryFn: () => rest(`/node?id=${encodeURIComponent(n.id)}`), enabled: !mem, staleTime: 6e4 });
   const rel = data.related(n.id);
   const byId = new Map(data.tracks.map((t) => [t.id, t]));
-  const muted = { color: "var(--ui-text-secondary)", fontSize: 12 };
+  const G = data.org.byId[node.t.gid];
+  const muted = { color: th.mute, fontSize: 12 };
   return jsxs("div", { style: {
     position: "absolute",
     right: 12,
-    top: 12,
+    top: 44,
     bottom: 12,
     width: 320,
     overflow: "auto",
     padding: 14,
     borderRadius: 10,
-    background: "var(--ui-bg-elevated, color-mix(in srgb, currentColor 6%, transparent))",
-    border: "1px solid var(--ui-stroke-secondary)",
+    background: th.panel,
+    border: `1px solid ${th.line}`,
     backdropFilter: "blur(8px)"
   }, children: [
     jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
-      jsx("span", { style: { width: 10, height: 10, borderRadius: mem ? 2 : 10, transform: mem ? "rotate(45deg)" : "", background: data.org.byId[node.t.gid]?.night } }),
+      jsx("span", { style: { flex: "none", width: 10, height: 10, borderRadius: mem ? 2 : 10, transform: mem ? "rotate(45deg)" : "", background: mode === "light" ? G?.color : G?.night } }),
       jsx("strong", { style: { fontSize: 15, wordBreak: "break-word" }, children: n.label }),
       n.pinned ? jsx("span", { title: "pinned", children: "\u{1F4CC}" }) : null
     ] }),
-    jsx("div", { style: muted, children: [mem ? n.memorySource === "profile" ? "About you" : "Agent memory" : data.org.byId[node.t.gid]?.name, mem ? null : `${n.useCount} uses`, node.t.a[1], fmtDate(n.timestamp)].filter(Boolean).join(" \xB7 ") }),
+    jsx("div", { style: muted, children: [G?.name, node.t.a[1] !== G?.name ? node.t.a[1] : null, node.t.origin, mem ? null : `${n.useCount ?? 0} uses`, fmtDate(n.timestamp)].filter(Boolean).join(" \xB7 ") }),
     jsx("pre", {
-      style: { whiteSpace: "pre-wrap", fontSize: 12, lineHeight: 1.45, margin: "12px 0", maxHeight: 340, overflow: "auto" },
+      style: { whiteSpace: "pre-wrap", fontSize: 12, lineHeight: 1.45, margin: "12px 0", maxHeight: 340, overflow: "auto", fontFamily: "inherit" },
       children: mem ? card?.body ?? n.label : detail.isLoading ? "loading\u2026" : detail.data?.content ? detail.data.content.slice(0, 4e3) : "(no preview: enable the plugin's backend)"
     }),
     rel.length ? jsx("div", { style: { ...muted, margin: "8px 0 4px" }, children: `Linked (${rel.length})` }) : null,
@@ -1993,8 +2019,8 @@ function Card({ node, data, graph, onPick }) {
     }))
   ] });
 }
-function Page() {
-  const { resolvedMode } = useTheme();
+function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
+  const th = THEMES[mode];
   const q = useQuery({ queryKey: [ID, "graph"], queryFn: () => rest("/graph"), staleTime: 3e4 });
   const data = useMemo(() => q.data ? toAtlas(q.data) : null, [q.data]);
   const [sel, setSel] = useState(null);
@@ -2010,30 +2036,87 @@ function Page() {
       atlas.current?.focus(n.id);
     }
   };
-  if (q.isLoading) return jsx("div", { style: { display: "grid", placeItems: "center", height: "100%" }, children: jsx(GlyphSpinner, {}) });
-  if (q.error || !data) return jsx(EmptyState, { title: "Memory Atlas can't reach its backend", description: `Add "${ID}" to plugins.enabled in config.yaml and restart the gateway. (${q.error?.message ?? "no data"})` });
-  if (!data.tracks.length) return jsx(EmptyState, { title: "Nothing learned yet", description: "Skills the agent makes or uses, and the memories it keeps, appear here." });
-  return jsxs("div", { "data-testid": "memory-atlas", style: { position: "relative", height: "100%", minHeight: 300, overflow: "hidden" }, children: [
-    jsx(Atlas, { data, mode: resolvedMode === "light" ? "light" : "dark", selected: sel, onSelect, atlasRef: atlas }),
-    jsxs("div", { style: { position: "absolute", left: 12, top: 12, maxWidth: 260, pointerEvents: "none" }, children: [
-      jsxs("div", { style: { fontWeight: 600, fontSize: 14 }, children: ["Memory Atlas ", jsx("span", { style: { color: "var(--ui-text-secondary)", fontWeight: 400 }, children: data.tracks.length })] }),
+  const pill = { display: "flex", alignItems: "center", gap: 5, fontSize: 11, padding: "2px 8px", borderRadius: 99, border: `1px solid ${th.line}`, background: "none", color: "inherit", cursor: "pointer" };
+  const top = jsxs("div", { key: "t", style: { position: "absolute", right: 10, top: 8, display: "flex", gap: 6, zIndex: 2 }, children: [
+    jsx("button", { "aria-label": `Switch to ${mode === "dark" ? "light" : "dark"} map`, onClick: () => setMode(mode === "dark" ? "light" : "dark"), style: pill, children: mode === "dark" ? "\u2600" : "\u263E" }),
+    jsx("button", { "aria-label": "Close Memory Atlas", onClick: onClose, style: { ...pill, fontSize: 13 }, children: "\u2715" })
+  ] });
+  let body;
+  if (q.isLoading) body = jsx("div", { key: "s", style: { display: "grid", placeItems: "center", height: "100%" }, children: jsx(GlyphSpinner, {}) });
+  else if (q.error || !data) body = jsx(EmptyState, { key: "e", title: "Memory Atlas can't reach its backend", description: `Add "${ID}" to plugins.enabled in config.yaml and restart the gateway. (${q.error?.message ?? "no data"})` });
+  else if (!data.tracks.length) body = jsx(EmptyState, { key: "e", title: "Nothing learned yet", description: "Skills the agent makes or uses, and the memories it keeps, appear here." });
+  else body = [
+    jsx(Atlas, { key: "a", data, mode, selected: sel, onSelect, atlasRef: atlas, settled }),
+    jsxs("div", { key: "l", style: { position: "absolute", left: 14, top: 10, maxWidth: 280, pointerEvents: "none" }, children: [
+      jsxs("div", { style: { fontWeight: 600, fontSize: 14 }, children: ["Memory Atlas ", jsx("span", { style: { color: th.mute, fontWeight: 400 }, children: data.tracks.length })] }),
       jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8, pointerEvents: "auto" }, children: data.groups.map((G) => jsxs("button", {
         key: G.id,
         onClick: () => {
           setSel(null);
           atlas.current?.focus("f:" + G.id);
         },
-        style: { display: "flex", alignItems: "center", gap: 5, fontSize: 11, padding: "2px 7px", borderRadius: 99, border: "1px solid var(--ui-stroke-secondary)", background: "none", color: "inherit", cursor: "pointer" },
-        children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: resolvedMode === "light" ? G.color : G.night } }), `${G.name} ${G.count}`]
+        style: pill,
+        children: [jsx("span", { style: { width: 7, height: 7, borderRadius: 7, background: mode === "light" ? G.color : G.night } }), `${G.name} ${G.count}`]
       })) }),
-      jsx("div", { style: { fontSize: 11, color: "var(--ui-text-secondary)", marginTop: 8 }, children: "ring 2 = origin \xB7 ring 3 = uses \xB7 outward = newer \xB7 ringed dot = agent-made" })
+      jsx("div", { style: { fontSize: 11, color: th.mute, marginTop: 8 }, children: "ring 2 = name family \xB7 ring 3 = origin \xB7 outward = newer \xB7 ringed dot = agent-made" })
     ] }),
-    jsx("div", { style: { position: "absolute", left: 12, bottom: 12 }, children: jsx(Button, { size: "sm", variant: "ghost", onClick: () => {
+    jsx("div", { key: "r", style: { position: "absolute", left: 12, bottom: 12 }, children: jsx("button", { style: pill, onClick: () => {
       setSel(null);
       atlas.current?.fitAll(600);
       q.refetch();
     }, children: "Refresh" }) }),
-    sel ? jsx(Card, { node: sel, data, graph: q.data, onPick: pick }) : null
+    sel ? jsx(Card, { key: "c", node: sel, data, graph: q.data, onPick: pick, th, mode }) : null
+  ];
+  return jsxs("div", { "data-testid": "memory-atlas", style: { position: "relative", height, minHeight: 0, overflow: "hidden", background: th.bg, color: th.ink, colorScheme: mode }, children: [body, top].flat() });
+}
+function Popup() {
+  const open = useOpen();
+  const [mode, setModeState] = useState(() => globalThis.localStorage?.getItem(THEME_KEY) === "light" ? "light" : "dark");
+  const setMode = (m) => {
+    setModeState(m);
+    globalThis.localStorage?.setItem(THEME_KEY, m);
+  };
+  const inset = "calc(var(--titlebar-height, 38px) + 0.875rem)";
+  const height = `calc(100vh - 2 * ${inset})`;
+  const [settled, setSettled] = useState(0);
+  useEffect(() => {
+    if (!open) setSettled(0);
+  }, [open]);
+  return jsx(Dialog, { open, onOpenChange: setOpen, children: jsxs(DialogContent, {
+    "aria-describedby": void 0,
+    showCloseButton: false,
+    bodyClassName: "p-0",
+    onAnimationEnd: (e) => {
+      if (e.target === e.currentTarget) setSettled((n) => n + 1);
+    },
+    style: {
+      width: `calc(100vw - 2 * ${inset})`,
+      maxWidth: "none",
+      height,
+      maxHeight: "none",
+      overflow: "hidden",
+      background: THEMES[mode].bg,
+      borderColor: THEMES[mode].line
+    },
+    children: [
+      jsx(DialogTitle, { key: "t", style: { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }, children: "Memory Atlas" }),
+      jsx(AtlasView, { key: "v", mode, setMode, settled, height: `calc(${height} - 2px)`, onClose: () => setOpen(false) })
+    ]
+  }) });
+}
+function TitlebarButton() {
+  const open = useOpen();
+  return jsxs("span", { style: { display: "contents" }, children: [
+    jsx(Button, {
+      size: "icon-titlebar",
+      variant: "ghost",
+      "aria-label": "Memory Atlas",
+      title: "Memory Atlas",
+      "aria-pressed": open,
+      onClick: () => setOpen((v) => !v),
+      children: jsx(Codicon, { name: "star-full" })
+    }),
+    jsx(Popup, {})
   ] });
 }
 var plugin_default = {
@@ -2043,12 +2126,15 @@ var plugin_default = {
   register(ctx) {
     rest = (p) => ctx.rest(p);
     ctx.registerMany([
-      { id: "page", area: ROUTES_AREA, data: { path: PATH }, render: () => jsx(Page, {}) },
-      { id: "nav", area: SIDEBAR_NAV_AREA, data: { path: PATH, label: "Memory Atlas", codicon: "star-full" } },
-      { id: "open", area: PALETTE_AREA, data: { id: "memory-atlas.open", label: "Open Memory Atlas", keywords: ["memory", "skills", "learned", "constellation", "star"], run: () => host.navigate(PATH) } }
+      // a title-bar slot stays mounted across pages, so the popup opens from anywhere (button, palette)
+      { id: "titlebar", area: TITLEBAR_AREAS.right, render: () => jsx(TitlebarButton, {}) },
+      { id: "open", area: PALETTE_AREA, data: { id: "memory-atlas.open", label: "Open Memory Atlas", keywords: ["memory", "skills", "learned", "constellation", "star", "atlas"], run: () => setOpen(true) } }
     ]);
   }
 };
 export {
-  plugin_default as default
+  AtlasView,
+  Popup,
+  plugin_default as default,
+  setOpen
 };

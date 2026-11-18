@@ -35,7 +35,7 @@ const PKG = process.env.MEMORY_ATLAS_PKG!
 const SEED = process.env.MEMORY_ATLAS_SEED
 const SHOTS = process.env.MEMORY_ATLAS_SHOTS ?? path.join(PKG, 'preview/dist/shots')
 
-test('Memory Atlas draws the learning graph on the Sound Atlas map inside Hermes desktop', async () => {
+test('Memory Atlas opens as a popup over Hermes desktop and draws the learning graph', async () => {
   test.setTimeout(300_000)
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-e2e-atlas-')))
   const sandbox = { root, hermesHome: path.join(root, 'hermes-home') }
@@ -54,7 +54,9 @@ test('Memory Atlas draws the learning graph on the Sound Atlas map inside Hermes
   for (const f of ['plugin.yaml', 'desktop', 'dashboard']) fs.cpSync(path.join(PKG, f), path.join(dest, f), { recursive: true })
   if (SEED) for (const d of ['skills', 'memories']) if (fs.existsSync(path.join(SEED, d))) fs.cpSync(path.join(SEED, d), path.join(sandbox.hermesHome, d), { recursive: true, verbatimSymlinks: true })
 
-  const app = await _electron.launch({ executablePath: resolveElectronBinary([DESKTOP]), args: [DESKTOP, '--disable-gpu', '--no-sandbox'], env: appEnv(root, sandbox.hermesHome), cwd: DESKTOP })
+  const video = process.env.MEMORY_ATLAS_VIDEO // a dir: record the run (the demo video)
+  const app = await _electron.launch({ executablePath: resolveElectronBinary([DESKTOP]), args: [DESKTOP, '--disable-gpu', '--no-sandbox'], env: appEnv(root, sandbox.hermesHome), cwd: DESKTOP,
+    ...(video ? { recordVideo: { dir: video, size: { width: 1280, height: 820 } } } : {}) })
   const page = await app.firstWindow()
   try {
     await page.waitForLoadState('domcontentloaded')
@@ -69,29 +71,66 @@ test('Memory Atlas draws the learning graph on the Sound Atlas map inside Hermes
     }).toPass({ timeout: 60_000 })
     await page.screenshot({ path: path.join(SHOTS, 'desktop-plugins.png') })
 
-    await page.evaluate(() => { window.location.hash = '#/memory-atlas' })
-    const root = page.getByTestId('memory-atlas')
+    // back to the chat, then open it the way a user does: the title-bar star, a popup over the app
+    await page.evaluate(() => { window.location.hash = '#/' })
+    const star = page.getByRole('button', { name: 'Memory Atlas', exact: true })
+    await star.click({ timeout: 30_000 })
+    const popup = page.getByRole('dialog', { name: 'Memory Atlas' })
+    const root = popup.getByTestId('memory-atlas')
     await root.waitFor({ timeout: 60_000 })
-    await page.waitForTimeout(1500)
+    await page.waitForTimeout(2500)
     fs.mkdirSync(SHOTS, { recursive: true })
     await page.screenshot({ path: path.join(SHOTS, 'desktop-overview.png') })
+    const win = page.viewportSize() ?? { width: 1280, height: 820 }, box = (await popup.boundingBox())!
+    expect(box.x).toBeGreaterThan(8); expect(box.y).toBeGreaterThan(20); expect(box.width).toBeLessThan(win.width) // an inset card, not a page
+    expect(await root.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(13, 17, 18)') // dark by default
+    const fill = (await root.boundingBox())!
+    expect(fill.height).toBeGreaterThan(box.height * 0.9) // the map fills the host dialog, not a 0px body box
+    const fitted = () => page.evaluate(() => { const c = document.querySelector('[data-testid=memory-atlas] canvas') as any, A = c.__atlas
+      const xs = [...A.graph.byId.values()].filter((n: any) => n.level === 4).map((n: any) => A.screenOf(n.id).x)
+      return { buf: c.width === Math.round(c.clientWidth * devicePixelRatio), span: (Math.max(...xs) - Math.min(...xs)) / c.clientHeight } })
+    expect(await fitted()).toMatchObject({ buf: true }); expect((await fitted()).span).toBeGreaterThan(0.8) // fitted to the settled card
 
     const leaves = await page.evaluate(() => [...(document.querySelector('[data-testid=memory-atlas] canvas') as any).__atlas.graph.byId.values()].filter((n: any) => n.level === 4).length)
     expect(leaves).toBeGreaterThan(SEED ? 10 : 0)
+
+    // fly through a few areas from the legend, like a viewer would
+    for (const name of [/^Memory \d/, /^Software development \d/, /^Creative \d/]) {
+      const pill = root.getByRole('button', { name })
+      if (await pill.count()) { await pill.first().click(); await page.waitForTimeout(1600) }
+    }
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height - 40).catch(() => undefined)
+    await root.getByRole('button', { name: 'Refresh' }).click(); await page.waitForTimeout(1500)
 
     // tap the busiest skill's dot like a user, expect its card with SKILL.md text from the backend
     const id = await page.evaluate(() => {
       const A = (document.querySelector('[data-testid=memory-atlas] canvas') as any).__atlas
       const L = [...A.graph.byId.values()].filter((n: any) => n.level === 4 && n.t.node.kind !== 'memory').sort((a: any, b: any) => (b.t.node.useCount ?? 0) - (a.t.node.useCount ?? 0))[0]
-      A.focus(L.id, 0); return L.id
+      A.focus(L.id, 900); return L.id
     })
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(1300)
     const xy = await page.evaluate((id: string) => { const c = document.querySelector('[data-testid=memory-atlas] canvas') as any, s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y } }, id)
+    await page.mouse.move(xy.x - 60, xy.y - 40); await page.mouse.move(xy.x, xy.y, { steps: 12 })
     await page.mouse.click(xy.x, xy.y)
     await expect(root.locator('pre')).toContainText(/name:|#/, { timeout: 30_000 })
+    await page.waitForTimeout(2000)
     await page.screenshot({ path: path.join(SHOTS, 'desktop-selected.png') })
+
+    // light map on demand, Esc closes back to the chat, the star reopens it (dark choice restored)
+    await root.getByRole('button', { name: /switch to light/i }).click(); await page.waitForTimeout(1800)
+    await root.getByRole('button', { name: /switch to dark/i }).click(); await page.waitForTimeout(1000)
+    await page.keyboard.press('Escape')
+    await expect(popup).toHaveCount(0)
+    await page.waitForTimeout(1000)
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-closed.png') })
+    await star.click(); await root.waitFor(); await page.waitForTimeout(2000)
+    expect(await fitted()).toMatchObject({ buf: true }); expect((await fitted()).span).toBeGreaterThan(0.8) // and again on reopen
+    await root.getByRole('button', { name: 'Close Memory Atlas' }).click()
+    await expect(popup).toHaveCount(0)
   } finally {
+    const vid = video ? page.video() : null
     await app.close().catch(() => undefined)
+    if (vid) fs.copyFileSync(await vid.path(), path.join(video!, 'memory-atlas-desktop.webm'))
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

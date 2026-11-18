@@ -12,5 +12,5 @@ if [ -z "${DISPLAY_FOR_E2E:-}" ] && [ -x "$XV/bin/Xvfb" ]; then
   LD_LIBRARY_PATH=$XV/lib "$XV/bin/Xvfb" :97 -screen 0 1280x860x24 >/dev/null 2>&1 & XPID=$!; sleep 1; DISPLAY_FOR_E2E=:97
 fi
 cd "$DESK"
-env -u WAYLAND_DISPLAY DISPLAY=${DISPLAY_FOR_E2E:-:97} TMPDIR=/tmp MEMORY_ATLAS_PKG="$PKG" MEMORY_ATLAS_SEED="$SEED" \
+env -u WAYLAND_DISPLAY DISPLAY=${DISPLAY_FOR_E2E:-:97} TMPDIR=/tmp MEMORY_ATLAS_PKG="$PKG" MEMORY_ATLAS_SEED="$SEED" MEMORY_ATLAS_VIDEO="${MEMORY_ATLAS_VIDEO:-}" \
   pnpm exec playwright test e2e/memory-atlas.desktop.spec.ts --reporter=list

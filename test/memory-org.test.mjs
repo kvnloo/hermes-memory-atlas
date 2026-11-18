@@ -24,14 +24,22 @@ test("memory is ring 1's first group and the long tail folds into Other", () => 
   assert.equal(groups.reduce((s, g) => s + g.count, 0), graph.nodes.length);
 });
 
-test("origin and usage rings follow the node fields", () => {
-  const { tracks } = toAtlas(graph);
+test("rings follow name families and origin", () => {
+  const fam = { nodes: [
+    ...Array.from({ length: 9 }, (_, i) => skill("tern-keys-" + i, "skills", { createdBy: i < 5 ? "agent" : "learn" })),
+    ...Array.from({ length: 4 }, (_, i) => skill("tern-sync-" + i, "skills")),
+    ...Array.from({ length: 13 }, (_, i) => skill("blender-moss-" + i, "skills", { createdBy: i < 6 ? "agent" : "learn" })),
+    skill("solo", "skills"),
+    { id: "memory:0:x", label: "m", kind: "memory", memorySource: "profile", timestamp: 1794000000, category: "memory", createdBy: "memory" },
+  ], edges: [] };
+  const { tracks, groups } = toAtlas(fam);
   const by = Object.fromEntries(tracks.map((t) => [t.id, t]));
-  assert.equal(by.a.a[0], "agent"); assert.equal(by.a.b[0], "20+ uses"); assert.equal(by.a.src, "web");
-  assert.equal(by.c.a[0], "learn"); assert.equal(by.c.b[0], "unused");
-  assert.equal(by.b.a[0], "used");
+  assert.deepEqual(groups.map((g) => g.name), ["Memory", "Blender", "Tern", "Uncategorised"]); // prefixes of 8+ get an area
+  assert.equal(by["tern-keys-0"].a[1], "Keys"); assert.equal(by["tern-sync-0"].a[1], "Sync");
+  assert.equal(by["blender-moss-0"].b[0], "agent"); assert.equal(by["blender-moss-9"].b[0], "learn"); // 13-dot family splits by origin
+  assert.equal(by["tern-keys-0"].b[0], "keys"); // 9 dots: one tuft
   assert.equal(by["memory:0:x"].a[0], "profile");
-  assert.equal(by["memory:0:x"].b[0], "2026-11");
+  assert.equal(by["tern-keys-0"].src, "web"); assert.equal(by["tern-sync-0"].src, "");
 });
 
 test("edges are symmetric neighbours", () => {
