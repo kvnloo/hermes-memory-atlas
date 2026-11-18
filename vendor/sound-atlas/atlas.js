@@ -13,7 +13,7 @@ if (C2D && !C2D.roundRect) C2D.roundRect = function (x, y, w, h, r) { r = Math.m
 const easeIO = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const easeOutBack = (x) => { const c = 1.4; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 // `org` (sound.js organise) swaps ring 1 for a measurement (Camelot number, tempo band...), with its
 // own sub-rings; null keeps the feel taxonomy. Leaves keep their track id either way, so switching
@@ -149,8 +149,8 @@ void main() {
 // The ground and its vignette glow are the canvas element's CSS background (rewritten only when the camera moves), so a
 // dancing frame clears instead of filling ~3.5M device px twice before the first dot. Perf climb round 2 (Boat UHD 620,
 // 8 reps): dance 1% low 66.7 -> 33.4 ms, 0.1% low 83.3 -> 50 ms, 35 -> 56 fps, same pixels. ?c=nocssbg restores the fills.
-const CSSBG = !new URLSearchParams(location.search).get("c")?.split(",").includes("nocssbg");
-export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false }) {
+const CSSBG = !new URLSearchParams(globalThis.location?.search ?? "").get("c")?.split(",").includes("nocssbg");
+export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, onDetent, onFeel, onLayer, lite = false, palette = null }) {
   // Two layers: `layer` caches the static atlas (bands, edges, dots, nodes, labels) and is only
   // redrawn when the camera, data or an animation changes it; playback then costs one blit plus
   // the beat ring and pills per frame.
@@ -172,7 +172,8 @@ export function createAtlas({ canvas, region, onTap, onDown, onCamera, onHold, o
   let lens = null, links = null, linkK = 1;
   const wedge = { id: null, g: null, a0: 0, a1: 0 };
   let tween = null, vel = null, lit = null, focusId = "root", featured = [], playing = null, bloom0 = performance.now(), raf = 0, last = performance.now();
-  const pal = () => (theme === "dark"
+  // `palette(theme)` lets a host (the Hermes desktop theme) supply bg/ink/mute/dim/line/panel.
+  const pal = () => palette?.(theme) ?? (theme === "dark"
     ? { bg: "#0d1112", ink: "#ece8df", mute: "#8f8a80", dim: "#39403f", line: "#2a3033", panel: "rgba(16,21,22,.86)" }
     : { bg: "#f4f2ed", ink: "#1b1a17", mute: "#8a857a", dim: "#cfcbc1", line: "#dedad1", panel: "rgba(250,249,246,.9)" });
   // A node's colour: its ring-1 hue, shifted by its ring-2 tint (cached; the renderer batches by string).
