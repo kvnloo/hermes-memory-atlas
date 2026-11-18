@@ -198,6 +198,9 @@ async function magic(p, tag) {
     const cd = await p.evaluate(() => getComputedStyle(document.querySelector("[data-testid=card] span")).backgroundColor);
     const chipC = await p.evaluate(() => [...document.querySelectorAll("[data-area] span")].map((s) => getComputedStyle(s).backgroundColor));
     ok(chipC.includes(cd), `${tag}: the card's dot wears the dot's Origin colour (${cd} in ${[...new Set(chipC)].join(" ")})`);
+    const ct = (await p.getByTestId("card").innerText()).toLowerCase(), on = await p.evaluate(() => [...document.querySelectorAll("[data-area]")].map((b) => b.textContent.replace(/\d+$/, "").trim().toLowerCase()));
+    const dup = on.filter((w) => w && ct.split(w).length > 2);
+    ok(!dup.length, `${tag}: under Origin the card says its origin once (${dup.join(",") || "ok"})`);
     const key = await p.evaluate(() => document.querySelectorAll("[data-testid=card] span")[1].textContent), names = await p.evaluate(() => [...document.querySelectorAll("[data-area]")].map((b) => b.childNodes[1].textContent));
     ok(names.includes(key.split(" · ")[0]), `${tag}: the card's key leads with the sort's word (${key})`);
     // a chip tap closes the card; tap it again to let the filter go
@@ -245,6 +248,8 @@ async function magic(p, tag) {
     const pr = await p.evaluate(() => { const r = document.querySelector("body > .press[aria-hidden=true]"); return r && { on: r.classList.contains("on"), c: r.style.getPropertyValue("--c") }; });
     ok(pr?.on && /^(#|rgb|hsl)/.test(pr.c), `${tag}: a held dot grows the press ring in its sort colour (${JSON.stringify(pr)})`);
     ok(await p.getByTestId("peek").count(), `${tag}: holding shows a reading card (${await p.getByTestId("peek").textContent().catch(() => "")})`);
+    const pk = await p.getByTestId("peek").boundingBox();
+    ok(pk && (pk.y + pk.height <= xy.y - 44 || pk.y >= xy.y + 44), `${tag}: the reading card clears the press ring under the finger (card ${pk && Math.round(pk.y)}..${pk && Math.round(pk.y + pk.height)}, finger ${Math.round(xy.y)})`);
     await shot(p, "hold"); await p.mouse.up(); await p.waitForTimeout(600);
     ok(await p.getByTestId("card").count(), `${tag}: letting go opens the full card`);
     await shot(p, "hold-open");
@@ -256,6 +261,13 @@ async function magic(p, tag) {
     const hv = await p.evaluate(() => window.__vib.map(([, x]) => JSON.stringify(x)));
     ok((await p.locator("[data-area=craft]").getAttribute("aria-pressed")) === "true" && hv.includes("[16,60,30]") && !hv.includes("35"), `${tag}: holding a hub filters to its wedge with the keep pulse (${hv})`);
     await p.locator("[data-area=craft]").click(); await A((A) => A.fitAll(0)); await p.waitForTimeout(300);
+    { await p.evaluate(() => { window.__vib = []; });
+      const fam = await A((A) => [...A.graph.byId.values()].find((n) => n.level === 2 && A.inView(n.id, 60)).id), s0 = await A((A) => A.cam.s);
+      const fx = await p.evaluate((id) => { const c = document.querySelector("[data-testid=memory-atlas] canvas"), s = c.__atlas.screenOf(id), r = c.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; }, fam);
+      await p.mouse.move(fx.x, fx.y); await p.mouse.down(); await p.waitForTimeout(700); await p.mouse.up(); await p.waitForTimeout(900);
+      const fv = await p.evaluate(() => window.__vib.map(([, x]) => JSON.stringify(x))), s1 = await A((A) => A.cam.s);
+      ok(s1 > s0 * 1.2 && fv.includes("[16,60,30]"), `${tag}: holding a family ring zooms to it with the keep pulse (s ${s0.toFixed(2)} -> ${s1.toFixed(2)}, ${fv})`);
+      await A((A) => A.fitAll(0)); await p.waitForTimeout(300); }
     // live pulse: the next refetch reports a skill used just now
     await p.waitForSelector("[data-testid=pulse]", { timeout: 8000 }).catch(() => {});
     ok(await p.getByTestId("pulse").count(), `${tag}: live pulse names the skill just used (${await p.getByTestId("pulse").textContent().catch(() => "")})`);

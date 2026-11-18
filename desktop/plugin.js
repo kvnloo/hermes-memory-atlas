@@ -2285,6 +2285,7 @@ var tokens = (th) => {
     count: { font: `9px ${F.mono}`, color: th.mute },
     sep: { flex: "none", width: 1, alignSelf: "stretch", margin: "7px 2px", background: th.line2 },
     meta: { font: `11px/1.5 ${F.mono}`, color: th.mute },
+    fadeR: { maskImage: "linear-gradient(90deg, #000 calc(100% - 64px), transparent)", WebkitMaskImage: "linear-gradient(90deg, #000 calc(100% - 64px), transparent)" },
     fade: { maskImage: "linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 24px), transparent)", WebkitMaskImage: "linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 24px), transparent)" },
     sheet: { boxSizing: "border-box", borderRadius: 20, background: th.sheet, border: `1px solid ${th.line2}`, boxShadow: `0 -18px 50px rgba(0,0,0,${th.sh + 0.1})` }
   };
@@ -2414,7 +2415,7 @@ function Card({ node, data, graph, onPick, th, mode, narrow, cardRef, S, lens })
       PROOF.test(n.id) ? jsx("span", { title: "a skill that proves things (reviews, gates, receipts, qualification)", style: { ...T.key, border: `1px solid ${th.line2}`, borderRadius: 9, padding: "3px 7px" }, children: "proof skill" }) : null
     ] }),
     jsx("strong", { style: { display: "block", margin: "8px 0 6px", font: `italic 400 24px/1.1 ${F.serif}`, color: th.ink, wordBreak: "break-word" }, children: n.label }),
-    jsx("div", { style: T.meta, children: [node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} ${n.useCount === 1 ? "use" : "uses"}`].filter(Boolean).join(" \xB7 ") }),
+    jsx("div", { style: T.meta, children: [S?.id === "origin" ? null : node.t.origin, mem ? `saved ${fmtDate(n.timestamp)}` : `${n.useCount ?? 0} ${n.useCount === 1 ? "use" : "uses"}`].filter(Boolean).join(" \xB7 ") }),
     mem ? null : jsx("div", { style: T.meta, children: `learned ${fmtDate(n.createdAt ?? n.timestamp)} \xB7 last active ${fmtDate(n.timestamp)}` }),
     n.description ? jsx("div", { style: { margin: "12px 0 0", color: th.ink }, children: n.description }) : null,
     jsx("div", { "data-testid": "card-body", style: { margin: "12px 0", paddingTop: 10, borderTop: `1px solid ${th.line}`, fontSize: 12, color: mem ? th.ink : th.off, maxHeight: 340, overflow: "auto", overflowWrap: "anywhere" }, children: mdLines(body, th) }),
@@ -2802,7 +2803,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
     const tone = n?.level === 4 ? lens?.(n.t) ?? hue(S.groups.find((G) => G.id === S.of(n.t)) ?? S.groups[0]) : n ? hue(S.org.byId[n.feel]) ?? th.ink : null;
     if (phase === "fire" && n?.level !== 4) {
       pressRing.hide();
-      if (n?.level === 1) {
+      if (n?.level > 0) {
         haptic("keep");
         onSelect.current(n);
       }
@@ -2816,7 +2817,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
     else pressRing.hide();
     if ((phase === "fire" || phase === "move") && n?.level === 4 && r) {
       peeked.current = n;
-      setPeek({ n, x: x - r.left, y: y - r.top, w: r.width });
+      setPeek({ n, x: x - r.left, y: y - r.top, w: r.width, h: r.height });
     } else if (phase === "end") {
       const m = n?.level === 4 ? n : peeked.current;
       peeked.current = null;
@@ -2827,7 +2828,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
       setPeek(null);
     }
   };
-  const T = tokens(th), hue = (G) => mode === "light" ? G.color : G.night;
+  const T = tokens(th), hue = (G) => G && (mode === "light" ? G.color : G.night);
   const chrome = useRef({});
   chrome.current.narrow = narrow;
   chrome.current.mode = mode;
@@ -2954,7 +2955,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
             }, style: T.ctl, children: narrow || sel ? "\u25B6 Learn" : "\u25B6 Watch it learn" })
           ].filter(Boolean);
           const pill = jsx(SortPill, { key: "sort", sorts, S, night, acc: SORT_VARS[mode]["--acc"], onPick: setSort });
-          const scroll = (key, kids) => jsx("div", { key, style: { flex: 1, minWidth: 0, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: narrow ? "0 -10px 0 0" : 0, padding: narrow ? "0 10px 0 0" : 0, ...T.fade }, children: kids });
+          const scroll = (key, kids) => jsx("div", { key, style: { flex: 1, minWidth: 0, display: "flex", gap: 4, alignItems: "center", overflowX: "auto", scrollbarWidth: "none", margin: narrow ? "0 -10px 0 0" : 0, padding: narrow ? "0 10px 0 0" : "0 0 0 4px", ...narrow ? T.fadeR : T.fade }, children: kids });
           if (!narrow) return [jsxs("div", { key: "row", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, scroll("chips", chips), jsx("span", { key: "s1", style: T.sep }), ...pins] })];
           return [
             jsxs("div", { key: "r1", style: { display: "flex", gap: 4, alignItems: "center" }, children: [pill, jsx("span", { key: "sp", style: { flex: 1 } }), ...pins] }),
@@ -2965,7 +2966,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
       peek ? jsxs("div", { key: "h", "data-testid": "peek", style: {
         position: "absolute",
         left: Math.max(8, Math.min(peek.x - 140, peek.w - 288)),
-        top: Math.max(8, peek.y - 200),
+        ...peek.y < 250 ? { top: peek.y + 52 } : { bottom: peek.h - peek.y + 52 },
         width: 280,
         padding: "12px 14px",
         ...T.sheet,
@@ -2974,7 +2975,7 @@ function AtlasView({ mode, setMode, onClose, height = "100%", settled = 1 }) {
         zIndex: 5,
         font: `12px/1.4 ${F.sans}`
       }, children: [
-        jsx("div", { style: T.key, children: [wordOf(S, peek.n.t), data.org.byId[peek.n.t.gid]?.name, peek.n.t.a[1], peek.n.t.origin].filter(Boolean).join(" \xB7 ") }),
+        jsx("div", { style: T.key, children: [wordOf(S, peek.n.t), data.org.byId[peek.n.t.gid]?.name, peek.n.t.a[1], S?.id === "origin" ? null : peek.n.t.origin].filter(Boolean).join(" \xB7 ") }),
         jsx("strong", { style: { display: "block", margin: "4px 0", font: `italic 400 18px/1.1 ${F.serif}`, color: th.ink }, children: peek.n.t.title }),
         peekText ? jsx("div", { style: { color: th.off }, children: peekText.slice(0, 220) }) : null,
         jsx("div", { style: { ...T.key, marginTop: 8 }, children: "let go to open" })
