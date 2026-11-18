@@ -1,0 +1,9 @@
+name: memory-atlas
+repo: https://github.com/kvnloo/hermes-memory-atlas
+sha: 178b7ab582559109efcd7d912f37159dcaabfc8b   # re-pin after the LICENSE commit
+description: "A second view of what your agent has learned: the same skills-and-memories graph as the desktop star map, drawn as a zoomable radial map (area, name family, origin, then each skill or memory, oldest to newest outward). Opens as a popup from a title-bar button or the command palette; tap a dot for its SKILL.md or memory text and its links. Dark by default. Disclosure — reads only what the star map reads, through two backend routes that call Hermes's own /api/learning/graph and /api/learning/node handlers for the active profile; writes nothing except its light/dark choice in the desktop's localStorage; no network calls, no secrets, no agent tools or hooks."
+maintainer: kvnloo
+category: memory
+title: Memory Atlas
+version: "0.1.0"
+screenshots: []   # add raw.githubusercontent.com links at the pinned sha once the repo is public
