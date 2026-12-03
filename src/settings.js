@@ -39,7 +39,10 @@ export function normalize(raw) {
     lens: oneOf(s.arrange?.[id]?.lens, ARRANGE[id].lenses.map((r) => r[0]), D.arrange[id].lens) }]));
   out.window = oneOf(String(s.window ?? ""), WINDOWS.map((w) => w[0]), D.window);
   out.include = { subagent: !!s.include?.subagent, cron: !!s.include?.cron, hidden: !!s.include?.hidden };
-  out.previews = !!s.previews;
+  // true: every event's text. "results": only what a tool returned (never what a person wrote); set by the tour
+  // and by a saved setting, the setup switch is all or nothing.
+  // "failures": only the tool results that read as failed (the error lines, nothing else).
+  out.previews = s.previews === "results" || s.previews === "failures" ? s.previews : !!s.previews;
   out.pulse = s.pulse == null ? D.pulse : !!s.pulse;
   out.refresh = oneOf(String(s.refresh ?? ""), REFRESH.map((r) => r[0]), D.refresh);
   out.theme = oneOf(s.theme, ["app", "dark", "light"], D.theme);
@@ -62,7 +65,8 @@ export function pathFor(id, s, extra = {}) {
   q.set("days", s.window === "all" ? "0" : s.window);
   const inc = Object.entries(s.include).filter(([, v]) => v).map(([k]) => k);
   if (inc.length) q.set("include", inc.join(","));
-  if (id !== "sessions" && s.previews) q.set("previews", "1");
+  if (id !== "sessions" && s.previews === true) q.set("previews", "1");
+  if (id === "traces" && (s.previews === "results" || s.previews === "failures")) q.set("previews", s.previews);
   if (id === "sessions") q.set("limit", "5000");
   if (id === "traces" && extra.session) q.set("session", extra.session);
   return `/${id}?${q}`;

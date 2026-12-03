@@ -42,6 +42,7 @@ export function Page() {
   const [peek, setPeek] = useState(null);
   const [replay, setReplay] = useState(null);           // { pos, playing }
   const [live, setLive] = useState(null);
+  const [same, setSame] = useState(null);               // sessions: the runs of one task (ids), lit alone
   const api = useRef(null), root = useRef(null), sheet = useRef(null), seen = useRef({}), sig = useRef({});
 
   const path = pathFor(id, settings, id === "traces" && traceOf ? { session: traceOf } : {});
@@ -53,7 +54,7 @@ export function Page() {
   const layout = useMemo(() => layoutOf(settings), [settings.density]);
 
   // a new data set or sort starts unfiltered
-  const reset = useCallback(() => { setGroups(new Set()); setPins(new Set()); setSinceOn(false); setPicked(null); setReplay(null); setPeek(null); }, []);
+  const reset = useCallback(() => { setGroups(new Set()); setPins(new Set()); setSinceOn(false); setPicked(null); setReplay(null); setPeek(null); setSame(null); }, []);
   const pickDataset = (next, session = null) => { setWant(next); remember("dataset", next); setTraceOf(session); reset(); };
   const pickSort = (l) => { setLensWant((w) => ({ ...w, [id]: l })); setGroups(new Set()); };
 
@@ -85,14 +86,18 @@ export function Page() {
     return () => clearInterval(t);
   }, [replay?.playing, line]);
 
-  const lit = useMemo(() => (built && org ? litFor(built, org, { groups, pins, since: sinceOn ? since : null, replay: replay ? line.slice(0, replay.pos).map((t) => t.id) : null }) : null), [built, org, groups, pins, sinceOn, since, replay, line]);
-  const chips = useMemo(() => (built && org ? legend(built, org) : []), [built, org]);
   const item = built && picked ? built.byId.get(picked) ?? null : null;
+  // traces: while one session's timeline is open, the other sessions step back (their dots and names dim)
+  const reading = id === "traces" && item ? item.sid : null;
+  const lit = useMemo(() => (built && org ? litFor(built, org, { groups, pins, since: sinceOn ? since : null, replay: replay ? line.slice(0, replay.pos).map((t) => t.id) : null,
+    only: reading ? (built.bySession.get(reading) ?? []).map((t) => t.id) : id === "sessions" ? same : null }) : null), [built, org, groups, pins, sinceOn, since, replay, line, reading, same, id]);
+  const chips = useMemo(() => (built && org ? legend(built, org) : []), [built, org]);
   const names = useMemo(() => new Map((built?.items ?? []).map((t) => [t.id, t.name])), [built]);
   const kindOrg = useMemo(() => (built && id === "traces" ? orgFor(built, rings === "kind" ? "path" : "kind") : null), [built, id, rings]);
 
   useEffect(() => { const A = api.current; if (!A || !built) return; A.setLinks(item ? item.id : null, item ? built.related(item.id).filter((x) => built.byId.has(x)).map((x) => ({ id: x, w: 1 })) : []); if (item && !A.inView(item.id, 40)) A.focus(item.id, 500); }, [item, built]);
-  useEffect(() => { if (root.current) root.current.__atlas = api; });
+  // for the browser tests and the tour: the renderer, and the traces of several chosen sessions at once
+  useEffect(() => { if (root.current) { root.current.__atlas = api; root.current.__traces = (ids, sort) => { if (sort) setLensWant((w) => ({ ...w, traces: sort })); pickDataset("traces", [].concat(ids).join(",")); }; } });
 
   const onTap = useCallback((n) => { if (n?.level === 4) setPicked(n.id); else if (n?.level === 1 && n.top != null) setGroups((g) => { const s = new Set(g); s.has(n.top) ? s.delete(n.top) : s.add(n.top); return s; }); else if (!n) setPicked(null); }, []);
   const onHold = useCallback((phase, n, x, y) => { if ((phase === "fire" || phase === "move") && n?.level === 4) setPeek({ id: n.id, x, y }); else if (phase === "end") { setPeek(null); if (n?.level === 4) setPicked(n.id); } else if (phase === "cancel" || !n) setPeek(null); }, []);
@@ -113,7 +118,7 @@ export function Page() {
     body = <>
       <div className="matlas-bar">
         <div className="matlas-scroll" data-testid="datasets"><SegmentedControl sizing="content" value={id} onChange={(v) => pickDataset(v)} options={shown.map((d) => ({ id: d.id, label: d.name }))} /></div>
-        <span className="matlas-count" data-testid="count">{built ? (litN === total ? `${total} ${built.adapter.noun[total === 1 ? 0 : 1]}` : `${litN} of ${total}`) : ""}</span>
+        <span className="matlas-count" data-testid="count">{built ? (litN === total ? built.adapter.count?.(built.items) ?? `${total} ${built.adapter.noun[total === 1 ? 0 : 1]}` : `${litN} of ${total}`) : ""}</span>
         <span className="grow" />
         {built && total ? <Button variant={replay ? "secondary" : "outline"} size="sm" data-testid="replay" onClick={() => setReplay(replay ? null : { pos: 0, playing: true })}>{replay ? "Stop" : REPLAY[id]}</Button> : null}
         <Button variant="outline" size="sm" data-testid="customize" onClick={openSetup}>Customize</Button>
@@ -130,10 +135,11 @@ export function Page() {
         {(built.pins ?? []).length || since.length ? <span className="matlas-sep" /> : null}
         {(built.pins ?? []).map((p) => <button key={p.id} className="matlas-chip" aria-pressed={pins.has(p.id)} data-pin={p.id} onClick={() => toggle(setPins, p.id)}>{p.label}</button>)}
         {since.length ? <button className="matlas-chip" aria-pressed={sinceOn} data-testid="since" onClick={() => setSinceOn(!sinceOn)}>{since.length} new since you last looked</button> : null}
-        {groups.size || pins.size || sinceOn ? <button className="matlas-chip" data-testid="clear" onClick={() => { setGroups(new Set()); setPins(new Set()); setSinceOn(false); }}>Clear</button> : null}
+        {same && id === "sessions" ? <button className="matlas-chip" aria-pressed="true" data-testid="same" title="Sessions with the same title" onClick={() => setSame(null)}>{same.length} runs of one task</button> : null}
+        {groups.size || pins.size || sinceOn || (same && id === "sessions") ? <button className="matlas-chip" data-testid="clear" onClick={() => { setGroups(new Set()); setPins(new Set()); setSinceOn(false); setSame(null); }}>Clear</button> : null}
       </div> : null}
       <div className="matlas-body">
-        <AtlasMap built={built} org={org} mode={mode} layout={layout} pulse={settings.pulse} lit={lit} apiRef={api} onTap={onTap} onHold={onHold} sheet={sheet} />
+        <AtlasMap built={built} org={org} mode={mode} layout={layout} pulse={settings.pulse} lit={lit} keep={reading && org ? org.byId[org.of(item)]?.name ?? null : null} apiRef={api} onTap={onTap} onHold={onHold} sheet={sheet} />
         {!built ? <div className="matlas-over" data-testid={error ? "error" : "loading"}><div style={{ textAlign: "center", maxWidth: 420, padding: 16 }}>
           {error ? <><div className="matlas-title">The map's data could not be read</div><p className="matlas-note">Memory Atlas reads through its own local backend. Enable it with <code>hermes plugins enable memory-atlas</code>, then restart Hermes.</p><p className="matlas-note">{error}</p></> : <p className="matlas-note">Reading…</p>}</div></div>
           : !total ? <div className="matlas-over" data-testid="empty"><div style={{ textAlign: "center", maxWidth: 420, padding: 16 }}><div className="matlas-title">Nothing here yet</div>
@@ -145,12 +151,12 @@ export function Page() {
         </div> : null}
         {session ? <Timeline session={session} items={built.bySession.get(session.id) ?? []} current={item.id} upTo={replay ? replay.pos - 1 : null} onPick={setPicked} onClose={() => setPicked(null)} onOpenSession={openSession} sheet={sheet}
             colorOf={(t) => { const G = kindOrg?.byId[kindOrg.of(t)]; return G ? (mode === "dark" ? G.night : G.color) : "var(--ui-text-quaternary)"; }} card={built.card(item)} />
-          : item ? <Card card={built.card(item)} item={item} datasetId={id} names={names} sheet={sheet} onClose={() => setPicked(null)} onPick={setPicked} onOpenSession={openSession} onTrace={showTrace} /> : null}
+          : item ? <Card card={built.card(item)} item={item} datasetId={id} names={names} sheet={sheet} onClose={() => setPicked(null)} onPick={setPicked} onOpenSession={openSession} onTrace={showTrace} onSame={setSame} /> : null}
       </div>
       <div className="matlas-foot" data-testid="foot">
         <span className="grow">{live ? <span className="matlas-live" data-testid="live">● {live.name}{live.n > 1 ? ` and ${live.n - 1} more` : ""} just changed</span>
           : built ? [id === "skills" ? null : DATASETS.find((d) => d.id === id) && (settings.window === "all" ? "all time" : `last ${settings.window} days`), id === "tools" && built.scanned ? `${built.scanned} sessions read` : null,
-            built.truncated ? "newest part shown" : null, id !== "skills" && id !== "sessions" ? (settings.previews ? "text previews on" : "text previews off") : null, "hold a dot to read it"].filter(Boolean).join(" · ") : ""}</span>
+            built.truncated ? "newest part shown" : null, id !== "skills" && id !== "sessions" ? (settings.previews === true ? "text previews on" : settings.previews === "results" && id === "traces" ? "tool result previews only" : settings.previews === "failures" && id === "traces" ? "failed tool results shown, other text off" : "text previews off") : null, "hold a dot to read it"].filter(Boolean).join(" · ") : ""}</span>
         <span>{built && data ? `read ${fmtTime(Date.now() / 1000)}` : ""}</span>
       </div>
       {peekItem ? <div className="matlas-peek" data-testid="peek" style={{ left: peek.x, top: peek.y }}><b>{peekItem.name}</b><span>{built.card(peekItem).kicker} · {peekItem.sub}</span></div> : null}

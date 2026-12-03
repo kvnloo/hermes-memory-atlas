@@ -35,7 +35,7 @@ export function assemble(spec, rows, opts = {}) {
     id: spec.id, title: spec.title, noun: spec.noun, caps: true, media: false, api: null, embedMissing: false,
     levels: [d1.name, d2.name, d3.name, spec.noun[0]],
     groups: groups.length ? groups : [{ id: "none", name: "Nothing yet", color: GREY[0], night: GREY[1], ask: "no data in this window" }],
-    lenses, radius: spec.radius, activity: spec.activity,
+    lenses, radius: spec.radius, activity: spec.activity, count: spec.count, // count(items) -> the count line, when one noun will not do
   };
   return { adapter, items, order, orders: spec.orders };
 }

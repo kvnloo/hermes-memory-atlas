@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildView, check, lensIdFor, orgFor, sorts, legend, litFor, replayOrder, sinceOf, signature, changed, topTools } from "../src/model.js";
+import { buildView, check, lensIdFor, orgFor, sorts, legend, litFor, replayOrder, sinceOf, signature, changed, topTools, timelineRows } from "../src/model.js";
+import { short } from "../src/datasets/traces.js";
 import { DEFAULTS, ARRANGE, DATASETS, normalize, pathFor, lensFor, lensOptions, shownDatasets, modeOf, refreshMs, layoutOf } from "../src/settings.js";
 
 const fx = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));
@@ -44,6 +45,8 @@ test("skills: the purpose wheel is fixed and holds skills and memories", () => {
   assert.deepEqual(org.groups.map((g) => g.name), ["Think", "Automate", "Craft", "Build", "Agents", "Operate & secure", "Research", "Connect"]);
   assert.ok(b.items.some((t) => t.kind === "memory") && b.items.some((t) => t.kind === "skill"));
   assert.equal(b.items.length, PAYLOAD.skills.nodes.length);
+  const mem = b.items.filter((t) => t.kind === "memory").length; // the count names both kinds, never "N memories" for all
+  assert.match(b.adapter.count(b.items), new RegExp(`^${b.items.length - mem} skills? · ${mem} memor(y|ies)$`));
 });
 
 test("sessions: metrics and the card come from the row, nothing invented", () => {
@@ -67,6 +70,35 @@ test("traces: events stay in order inside their session", () => {
   for (const [, list] of b.bySession) for (let i = 1; i < list.length; i++) assert.ok(list[i].seq > list[i - 1].seq);
   assert.ok(new Set(b.items.map((t) => t.kind)).has("call"));
   assert.match(topTools(b.items.map((t) => t.row))[0], /×\d+$/);
+});
+
+test("traces: a run of the same failure folds into one group; a long session title is cut for the map", () => {
+  const ev = [{ kind: "user", turn: 1, t: 1, chars: 9 }];
+  const fail = (i, name, sig = "aaaa") => { ev.push({ kind: "call", turn: 1, t: 2 + i, name, call: "c" + i, args: { keys: [] } }, { kind: "result", turn: 1, t: 2 + i, name, call: "c" + i, chars: 72, outcome: "error", sig }); };
+  ev.push({ kind: "call", turn: 1, t: 2, name: "read_file", call: "ok1", args: { keys: [] } }, { kind: "result", turn: 1, t: 2, name: "read_file", call: "ok1", chars: 50, outcome: "ok", sig: "0k" });
+  // three calls made at once, then their three results, then two more pairs: five of the same error
+  ev.push(...[0, 1, 2].map((i) => ({ kind: "call", turn: 1, t: 3, name: "search_files", call: "p" + i, args: { keys: [] } })), ...[0, 1, 2].map((i) => ({ kind: "result", turn: 1, t: 3, name: "search_files", call: "p" + i, chars: 72, outcome: "error", sig: "aaaa" })));
+  fail(10, "kanban_show"); fail(11, "read_file");
+  fail(12, "terminal", "bbbb");                       // a different error: its own row
+  fail(13, "read_file"); fail(14, "read_file");       // only two of the first error again: not a group
+  ev.push({ kind: "assistant", turn: 1, t: 30, chars: 40 });
+  fail(15, "read_file"); fail(16, "read_file"); fail(17, "read_file"); // after a reply: a new run
+  const b = buildView("traces", { sessions: [{ id: "s1", title: "A very long session title that no map label could hold in one line… #2", source: "cli", events: ev }] }, D);
+  const items = b.bySession.get("s1"), rows = timelineRows(items);
+  const groups = rows.filter((r) => r.group).map((r) => r.group);
+  assert.deepEqual(groups.map((g) => [g.n, g.out, g.members.length, g.names]), [[5, "error", 10, ["search_files", "kanban_show", "read_file"]], [3, "error", 6, ["read_file"]]]);
+  assert.equal(rows.filter((r) => !r.group).length, items.length - 16, "every other event keeps its own row");
+  assert.equal(rows.reduce((n, r) => n + (r.group ? r.group.members.length : 1), 0), items.length, "no event lost or doubled");
+  assert.deepEqual(rows.flatMap((r) => (r.group ? r.group.members.map((m) => m.i) : [r.i])).slice().sort((x, y) => x - y), items.map((_, i) => i));
+  assert.ok(groups[0].first < groups[0].last && groups[0].results.every((i) => items[i].kind === "result"));
+  assert.equal(timelineRows(items, 99).some((r) => r.group), false);
+  const name = b.items[0].path[0][1];
+  assert.equal(name, short(name)); assert.ok([...name].length <= 28 && name.endsWith("…") && !name.endsWith("……"), name);
+  assert.equal(short("Short title"), "Short title");
+  assert.match(b.card(b.items[0]).meta[0], /#2$/, "the card keeps the whole title");
+  // reading one session: only its events stay lit
+  const two = buildView("traces", { sessions: [{ id: "s1", title: "one", events: ev }, { id: "s2", title: "two", events: ev.slice(0, 3) }] }, D);
+  assert.equal(litFor(two, orgFor(two, "path"), { only: two.bySession.get("s2").map((t) => t.id) }).length, 3);
 });
 
 test("the opening lens follows settings, falling back to the rings", () => {

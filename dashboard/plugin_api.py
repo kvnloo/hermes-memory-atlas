@@ -16,6 +16,7 @@ only as short truncated previews. Session titles are metadata and always returne
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import sqlite3
@@ -268,10 +269,46 @@ def _memory_entries() -> list[dict[str, Any]]:
     return cards
 
 
-def _scan_graph(meta: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """The fallback graph: every skill folder and memory entry of the home, no usage data, no links."""
-    nodes = [{"id": n, "label": n, "kind": "skill", "timestamp": m["mtime"], "category": m["category"], "useCount": None,
-              "state": "active", "createdBy": None, "pinned": False} for n, m in meta.items()]
+def _usage() -> dict[str, dict[str, Any]]:
+    """skills/.usage.json (name -> record), the file Hermes keeps its skill counters in; {} when absent or damaged."""
+    try:
+        data = json.loads((get_hermes_home() / "skills" / ".usage.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+def _ts(value: Any) -> Optional[int]:
+    """Unix seconds from a number or an ISO-8601 string (the two shapes .usage.json has carried)."""
+    if value in (None, "") or isinstance(value, bool):
+        return None
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        pass
+    try:
+        from datetime import datetime, timezone
+        d = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        return int((d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
+def _first_ts(rec: dict[str, Any], keys: tuple[str, ...]) -> Optional[int]:
+    return next((t for t in (_ts(rec.get(k)) for k in keys) if t), None)
+
+
+def _skill_node(name: str, m: dict[str, Any], rec: dict[str, Any]) -> dict[str, Any]:
+    """One skill of the home as a graph node, with the usage file's counters when it has a record."""
+    uses = max(_clamp(rec.get("use_count"), 0, 10**9, 0), _clamp(rec.get("view_count"), 0, 10**9, 0))
+    return {"id": name, "label": name, "kind": "skill", "category": m["category"], "useCount": uses,
+            "timestamp": _first_ts(rec, ("last_used_at", "last_viewed_at", "last_patched_at", "created_at")) or m["mtime"],
+            "state": str(rec.get("state") or "active"), "createdBy": rec.get("created_by"), "pinned": bool(rec.get("pinned"))}
+
+
+def _scan_graph(meta: dict[str, dict[str, Any]], usage: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The fallback graph: every skill folder and memory entry of the home, with the usage file's counts, no links."""
+    nodes = [_skill_node(n, m, usage.get(n, {})) for n, m in meta.items()]
     cards = _memory_entries()
     nodes += [{"id": f"memory:{c['source']}:{i}", "label": c["title"], "kind": "memory", "memorySource": c["source"],
                "timestamp": c["timestamp"], "category": "memory", "useCount": None, "state": "active",
@@ -280,7 +317,7 @@ def _scan_graph(meta: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
 
 def _graph() -> dict[str, Any]:
-    meta = _skill_meta(_skill_files())
+    meta, usage = _skill_meta(_skill_files()), _usage()
     graph: dict[str, Any] = {}
     source = "scan"
     try:
@@ -293,12 +330,22 @@ def _graph() -> dict[str, Any]:
     except Exception:
         pass
     if source != "core":
-        graph = _scan_graph(meta)
+        graph = _scan_graph(meta, usage)
+    else:
+        # The star map draws learned skills only: it leaves out a home skill that was never used and one whose
+        # name a bundled skill also has. This map shows every skill in the home, so add the ones it left out.
+        have = {n.get("id") for n in graph.get("nodes", [])}
+        extra = [_skill_node(n, m, usage.get(n, {})) for n, m in meta.items() if n not in have]
+        if extra:
+            graph["nodes"] = extra + list(graph.get("nodes", []))
+            source = "core+scan"
     for n in graph.get("nodes", []):
         m = meta.get(n.get("id")) if n.get("kind") == "skill" else None
         if m:
             n["description"] = m["description"]
-            n.setdefault("createdAt", min(m["birth"], n.get("timestamp") or m["birth"]))
+            n["category"] = m["category"]  # the top folder under skills/, however deep the skill sits
+            born = _first_ts(usage.get(n["id"], {}), ("created_at", "first_seen_at"))
+            n.setdefault("createdAt", born or min(m["birth"], n.get("timestamp") or m["birth"]))
     graph["source"] = source
     return graph
 
@@ -443,7 +490,7 @@ async def tools(days: int = 30, include: str = "", sessions: int = 400, previews
 
 # --- /traces ---------------------------------------------------------------------------------
 
-def _trace_rows(con: sqlite3.Connection, mcols: set[str], sid: str, limit: int, previews: bool) -> tuple[list[dict[str, Any]], bool]:
+def _trace_rows(con: sqlite3.Connection, mcols: set[str], sid: str, limit: int, previews: bool, result_previews: Any = False) -> tuple[list[dict[str, Any]], bool]:
     disp = "effect_disposition" if "effect_disposition" in mcols else "NULL"
     tok = "token_count" if "token_count" in mcols else "NULL"
     q = (f"SELECT id, role, tool_name, tool_call_id, tool_calls, timestamp, LENGTH(content) AS chars, substr(content, 1, 400) AS head, {tok} AS tokens, {disp} AS disp "
@@ -473,15 +520,19 @@ def _trace_rows(con: sqlite3.Connection, mcols: set[str], sid: str, limit: int, 
                 events.append({**base, "kind": "call", "name": c["name"], "call": c["id"], "args": _arg_summary(c["args"], previews)})
         elif role == "tool":
             name = r["tool_name"] or names.get(r["tool_call_id"] or "") or "tool"
-            ev = {**base, "kind": "result", "name": name, "call": r["tool_call_id"], "chars": r["chars"] or 0, "outcome": _outcome(r["head"], r["disp"])}
-            if previews:
+            # sig: a digest of the result's first 400 characters, so the page can tell that two results are the
+            # same text (twenty identical errors) without the text itself leaving the store
+            ev = {**base, "kind": "result", "name": name, "call": r["tool_call_id"], "chars": r["chars"] or 0, "outcome": _outcome(r["head"], r["disp"]),
+                  "sig": hashlib.blake2s(str(r["head"] or "").encode("utf-8", "replace"), digest_size=4).hexdigest()}
+            # result_previews: True = every tool result's text; "failures" = only results that read as failed
+            if previews or result_previews is True or (result_previews == "failures" and ev["outcome"] != "ok"):
                 ev["preview"] = _clip(r["head"], PREVIEW_CHARS)
             events.append(ev)
         # system and other roles are not part of the trace
     return events, more
 
 
-def _traces(session: str, n: int, days: int, include: str, previews: bool, per: int) -> dict[str, Any]:
+def _traces(session: str, n: int, days: int, include: str, previews: bool, per: int, result_previews: Any = False) -> dict[str, Any]:
     con = _connect()
     if con is None:
         return {"sessions": [], "events": 0, "truncated": False, "hasStore": False}
@@ -489,7 +540,9 @@ def _traces(session: str, n: int, days: int, include: str, previews: bool, per: 
         scols, mcols = _cols(con, "sessions"), _cols(con, "messages")
         fields = f"id, source, {_pick(scols, 'model')}, started_at, {_pick(scols, 'title')}, {_pick(scols, 'parent_session_id')}"
         if session:
-            srows = con.execute(f"SELECT {fields} FROM sessions WHERE id = ?", [session]).fetchall()
+            # one session, or several ids joined by commas (oldest first, whatever order they came in)
+            ids = list(dict.fromkeys(i.strip() for i in session.split(",") if i.strip()))[:MAX_TRACE_SESSIONS]
+            srows = con.execute(f"SELECT {fields} FROM sessions WHERE id IN ({','.join('?' * len(ids))}) ORDER BY started_at, id", ids).fetchall() if ids else []
             if not srows:
                 raise HTTPException(status_code=404, detail="session not found")
         else:
@@ -502,7 +555,7 @@ def _traces(session: str, n: int, days: int, include: str, previews: bool, per: 
             if room <= 0:
                 truncated = True
                 break
-            events, more = _trace_rows(con, mcols, s["id"], min(per, room), previews)
+            events, more = _trace_rows(con, mcols, s["id"], min(per, room), previews, result_previews)
             truncated = truncated or more
             total += len(events)
             children = []
@@ -517,5 +570,9 @@ def _traces(session: str, n: int, days: int, include: str, previews: bool, per: 
 
 
 @router.get("/traces")
-async def traces(session: str = "", n: int = 12, days: int = 30, include: str = "", previews: int = 0, per: int = 400):
-    return await asyncio.to_thread(_traces, session[:200], _clamp(n, 1, MAX_TRACE_SESSIONS, 12), _clamp(days, 0, 36500, 30), include[:60], bool(previews), _clamp(per, 10, 2000, 400))
+async def traces(session: str = "", n: int = 12, days: int = 30, include: str = "", previews: str = "0", per: int = 400):
+    # previews: 1 = every event's text preview; results = tool results only (what a tool returned, never what a
+    # person or the model wrote); failures = only the tool results that read as failed (the error lines)
+    p = str(previews).strip().lower()
+    return await asyncio.to_thread(_traces, session[:4000], _clamp(n, 1, MAX_TRACE_SESSIONS, 12), _clamp(days, 0, 36500, 30), include[:60],
+                                   p in ("1", "true", "all"), _clamp(per, 10, 2000, 400), True if p == "results" else "failures" if p == "failures" else False)

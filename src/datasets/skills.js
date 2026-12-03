@@ -41,7 +41,9 @@ export function buildSkills(graph, opts = {}) {
   };
   const latest = Math.max(0, ...nodes.map((n) => n.timestamp ?? 0));
   const spec = {
-    id: "skills", title: "Skills & memories", noun: ["memory", "memories"],
+    id: "skills", title: "Skills & memories", noun: ["item", "items"],
+    // two kinds of thing on one map: the count names both
+    count: (items) => { const m = items.filter((n) => n.kind === "memory").length, k = items.length - m, w = (n, one, many) => `${n} ${n === 1 ? one : many}`; return [k ? w(k, "skill", "skills") : null, m ? w(m, "memory", "memories") : null].filter(Boolean).join(" · "); },
     dims: {
       purpose: { name: "Purposes", legend: "what it's for", of: (n) => { const w = WHEEL_BY_ID[wedge.get(n.id)]; return [w.id, w.name, w.i]; }, order: (id) => WHEEL_BY_ID[id]?.i ?? 99,
         fixed: Object.fromEntries(WHEEL.map((w) => [w.id, { hue: w.hue, ask: w.ask }])) },

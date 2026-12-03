@@ -44,13 +44,14 @@ export const sinceOf = (built, seen) => (seen ? built.items.filter((t) => (t.bor
 export const replayOrder = (built) => [...built.items].sort((a, b) => (a.born || 0) - (b.born || 0) || (a.seq ?? 0) - (b.seq ?? 0) || String(a.id).localeCompare(String(b.id)));
 
 // What stays lit: the picked groups, pins, "since" and the replay position all narrow it. null = everything.
-export function litFor(built, org, { groups, pins, since, replay } = {}) {
+export function litFor(built, org, { groups, pins, since, replay, only } = {}) {
   let ids = null;
   const keep = (test) => { ids = (ids ?? built.items).filter(test); };
   if (groups?.size) keep((t) => groups.has(org.of(t)));
   for (const p of built.pins ?? []) if (pins?.has(p.id)) keep(p.test);
   if (since) { const s = new Set(since); keep((t) => s.has(t.id)); }
   if (replay) { const s = new Set(replay); keep((t) => s.has(t.id)); }
+  if (only) { const s = new Set(only); keep((t) => s.has(t.id)); } // traces: the session being read; the others dim
   return ids ? ids.map((t) => t.id) : null;
 }
 
@@ -59,6 +60,39 @@ export const signature = (built) => new Map(built.items.map((t) => [t.id, `${t.t
 export function changed(was, built) {
   if (!was) return [];
   return built.items.filter((t) => was.get(t.id) !== `${t.ts}|${t.sub}`).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+// A trace timeline's rows. Three or more results in a row that failed the same way (same outcome, same text by its
+// digest) fold into one group with their calls, so a run of twenty identical errors is one row that says x20 and
+// opens to show each. A user turn or a reply between two results ends the run.
+export const failed = (e) => e.out === "error" || e.out === "refused";
+export function timelineRows(items, min = 3) {
+  const key = (t) => (t.row.kind === "result" && failed(t.row) ? `${t.row.out}|${t.row.sig ?? t.row.chars}` : null);
+  const callAt = new Map(); items.forEach((t, i) => { if (t.row.kind === "call" && t.row.call) callAt.set(t.row.call, i); });
+  const res = items.map((_, i) => i).filter((i) => items[i].row.kind === "result"), groupOf = new Map();
+  const talk = (a, b) => { for (let i = a + 1; i < b; i++) if (items[i].row.kind === "user" || items[i].row.kind === "assistant") return true; return false; };
+  for (let a = 0; a < res.length;) {
+    const k = key(items[res[a]]); let b = a + 1;
+    if (k) while (b < res.length && key(items[res[b]]) === k && !talk(res[b - 1], res[b])) b++;
+    if (k && b - a >= min) {
+      const g = { id: items[res[a]].id, out: items[res[a]].row.out, n: b - a, members: [], results: [] };
+      for (let j = a; j < b; j++) { const c = callAt.get(items[res[j]].row.call); if (c != null && !groupOf.has(c)) groupOf.set(c, g); groupOf.set(res[j], g); g.results.push(res[j]); }
+    }
+    a = b;
+  }
+  const rows = [], seen = new Set();
+  items.forEach((t, i) => {
+    const g = groupOf.get(i);
+    if (!g) { rows.push({ t, i }); return; }
+    g.members.push({ t, i });
+    if (!seen.has(g)) { seen.add(g); rows.push({ group: g }); }
+  });
+  for (const g of seen) {
+    const n = new Map(); for (const i of g.results) n.set(items[i].name, (n.get(items[i].name) ?? 0) + 1);
+    g.names = [...n.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([name]) => name);
+    g.first = g.members[0].i; g.last = g.members[g.members.length - 1].i;
+  }
+  return rows;
 }
 
 // Top tools of one session, from its trace events.

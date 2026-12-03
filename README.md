@@ -92,7 +92,9 @@ What the data can and cannot say:
 - **Message text is off by default.** Until you turn previews on, the backend is never asked for message or
   tool-argument text and the page shows lengths and argument names only. With previews on it returns short
   truncated previews (280 characters of a message, 160 of an argument). Session titles and skill and memory text
-  are always shown, as they are elsewhere in the app.
+  are always shown, as they are elsewhere in the app. Whether a tool result failed is an estimate from its first
+  characters (the store has no status column); the trace timeline tints those rows and folds a run of the same
+  failure into one row.
 - **Writes** nothing to your Hermes home. Your setup choices are stored by the desktop app for this plugin.
 - **Network**: none. The page talks only to the plugin's own backend on the local Hermes server. No telemetry.
 - **Secrets**: none read. It never opens `.env`, `auth.json` or `config.yaml`.
@@ -141,6 +143,16 @@ node scripts/tour.mjs --home /path/to/home --out docs/media --previews
 
 `--home` is never written to. Leave it out to film a synthetic home. See the top of `scripts/tour.mjs` for the
 other options.
+
+For a cut that tells one story, `--story pick` records each shot as its own clip (`01-day.webm`, `02-stuck-a.webm`,
+… and a `-phone` twin of each) and writes `counts.json`: the numbers behind the shots, counted from the home's
+session store by `scripts/story_counts.py`, and the session titles each clip puts on screen, so a person can check
+them before publishing. Text previews stay off in every clip. The two trace playbacks show the failed tool
+results only (the error lines), never what a person or the model wrote.
+
+```bash
+node scripts/tour.mjs --story pick --home /path/to/home --out clips [--day 2026-12-01] [--clips 01,04] [--pace 1]
+```
 
 | path | what |
 |---|---|

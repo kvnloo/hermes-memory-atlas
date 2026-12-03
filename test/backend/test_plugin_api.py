@@ -57,13 +57,14 @@ def test_routes_are_get_only_and_named():
 
 def test_status_counts_the_store():
     s = api()._status()
-    assert s["ok"] and s["hasStore"] and s["sessions"] == 300 and s["hasSkills"] and s["hasMemories"]
+    assert s["ok"] and s["hasStore"] and s["sessions"] == 301 and s["hasSkills"] and s["hasMemories"]
 
 
 def test_graph_has_skills_and_memories_with_descriptions():
     g = api()._graph()
     kinds = [n["kind"] for n in g["nodes"]]
-    assert g["source"] in ("core", "scan")
+    assert g["source"] in ("core", "core+scan", "scan")
+    assert kinds.count("skill") == len(list((_STATE["home"] / "skills").rglob("SKILL.md")))
     assert kinds.count("skill") >= 100 and kinds.count("memory") >= 30
     skill = next(n for n in g["nodes"] if n["kind"] == "skill")
     assert skill["description"].startswith("Use when") and skill.get("createdAt")
@@ -87,7 +88,7 @@ def test_node_returns_skill_text_and_memory_text_and_404s():
 def test_sessions_window_filters_and_bounds():
     m = api()
     everything = m._sessions(0, "subagent,cron,hidden", 5000, 0)
-    assert everything["total"] == 300 and len(everything["sessions"]) == 300
+    assert everything["total"] == 301 and len(everything["sessions"]) == 301
     default = m._sessions(0, "", 5000, 0)
     assert 0 < default["total"] < 300
     assert all(s["source"] not in ("cron", "subagent") and not s["hidden"] for s in default["sessions"])
@@ -111,7 +112,7 @@ def test_tools_aggregate_with_outcomes_and_private_args_by_default():
     m = api()
     seed = _STATE["seed"]
     t = m._tools(0, "subagent,cron,hidden", 2000, False, 8)
-    assert t["sessionsScanned"] == 300 and not t["rowsScanned"] > m.MAX_SCAN_ROWS
+    assert t["sessionsScanned"] == 301 and not t["rowsScanned"] > m.MAX_SCAN_ROWS
     assert sum(x["calls"] for x in t["tools"]) == seed["toolCalls"]
     top = t["tools"][0]
     assert top["toolset"] and top["sessions"] > 0 and top["last"] and len(top["recent"]) <= 8
@@ -138,7 +139,20 @@ def test_traces_are_ordered_turns_without_text_by_default():
     assert result["name"] == call["name"] and result["outcome"] in ("ok", "error", "refused")
     one = m._traces(s["id"], 12, 0, "", True, 400)
     assert len(one["sessions"]) == 1 and any(len(e.get("preview", "")) > 0 for e in one["sessions"][0]["events"])
+    # the stuck run: six results with the same digest, all read as errors; "results" previews carry tool text only
+    stuck = m._traces("synth-stuck", 12, 0, "", False, 400, True)["sessions"][0]["events"]
+    res = [e for e in stuck if e["kind"] == "result"]
+    assert len(res) == 6 and len({e["sig"] for e in res}) == 1 and all(e["outcome"] == "error" and "lock is still held" in e["preview"] for e in res)
+    assert all("preview" not in e for e in stuck if e["kind"] in ("user", "assistant")) and all("text" not in e["args"] for e in stuck if e["kind"] == "call")
+    assert all("preview" not in e and len(e["sig"]) == 8 for e in m._traces("synth-stuck", 12, 0, "", False, 400)["sessions"][0]["events"] if e["kind"] == "result")
     assert all(len(e.get("preview", "")) <= m.PREVIEW_CHARS for e in one["sessions"][0]["events"])
+    # "failures": only results that read as failed carry text
+    for sid in ("synth-stuck", s["id"]):
+        ev = m._traces(sid, 12, 0, "", False, 400, "failures")["sessions"][0]["events"]
+        assert all(("preview" in e) == (e["kind"] == "result" and e["outcome"] != "ok") for e in ev)
+    other = next(x["id"] for x in t["sessions"] if x["id"] != "synth-stuck")
+    several = m._traces(f"synth-stuck, {other},nope,synth-stuck", 12, 0, "", False, 400)["sessions"]
+    assert sorted(x["id"] for x in several) == sorted({"synth-stuck", other}) and several[0]["started"] <= several[1]["started"]
     short = m._traces(s["id"], 12, 0, "", False, 10)
     assert len(short["sessions"][0]["events"]) <= 10
     try:
@@ -168,6 +182,47 @@ def test_missing_store_is_an_empty_answer_not_an_error():
         assert m._status()["hasStore"] is False
         assert m._sessions(30, "", 10, 0)["sessions"] == [] and m._tools(30, "", 10, False, 8)["tools"] == []
         assert m._traces("", 5, 30, "", False, 50)["sessions"] == [] and m._graph()["nodes"] == []
+    finally:
+        os.environ["HERMES_HOME"] = old
+
+
+def test_graph_loads_every_skill_of_a_nested_tree_with_usage_counts():
+    """A home of installed skills only (names a bundled skill also has, some never used, nested category
+    folders): the star map's learned-only graph holds none of them, the atlas must show all."""
+    m = api()
+    old, home = os.environ["HERMES_HOME"], Path(tempfile.mkdtemp(prefix="matlas-nested-"))
+    tree = {"github": "software-development/github", "hermes-agent": "autonomous-ai-agents/hermes-agent", "never-used": "creative/never-used",
+            "deep-one": "research/papers/deep-one", "flat-one": "flat-one", "no-record": "devops/no-record", "hidden-one": ".archive/hidden-one"}
+    for name, rel in tree.items():
+        d = home / "skills" / rel
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: \"Use when testing {name}.\"\n---\n\n# {name}\n", encoding="utf-8")
+    (home / "skills" / "creative" / "DESCRIPTION.md").write_text("not a skill\n", encoding="utf-8")
+    usage = {"github": {"use_count": 1408, "view_count": 1408, "created_by": None, "created_at": "2026-11-20T08:13:51.549921+00:00", "last_used_at": "2026-12-03T15:57:37+00:00", "state": "active", "pinned": False},
+             "hermes-agent": {"use_count": 0, "view_count": 4879, "created_by": None, "first_seen_at": 1795000000, "last_viewed_at": "2026-12-03T16:20:21Z", "pinned": True},
+             "never-used": {"use_count": 0, "view_count": 0, "created_at": None, "last_used_at": None, "state": "active"},
+             "deep-one": {"use_count": 3, "created_by": "agent", "created_at": "2026-11-21T00:00:00+00:00", "last_used_at": "not a date"},
+             "flat-one": {"use_count": "7"}, "junk": "not a record"}
+    (home / "skills" / ".usage.json").write_text(json.dumps(usage), encoding="utf-8")
+    (home / "memories").mkdir()
+    (home / "memories" / "MEMORY.md").write_text("First note\n§\nSecond note\n", encoding="utf-8")
+    os.environ["HERMES_HOME"] = str(home)
+    try:
+        g = m._graph()
+        skills = {n["id"]: n for n in g["nodes"] if n["kind"] == "skill"}
+        assert set(skills) == set(tree) - {"hidden-one"}, sorted(skills)
+        assert sum(n["kind"] == "memory" for n in g["nodes"]) == 2
+        assert len(g["nodes"]) == len({n["id"] for n in g["nodes"]})
+        assert g["source"] in ("core+scan", "scan")
+        assert {k: skills[k]["useCount"] for k in skills} == {"github": 1408, "hermes-agent": 4879, "never-used": 0, "deep-one": 3, "flat-one": 7, "no-record": 0}
+        assert skills["github"]["createdAt"] == 1795162431 and skills["github"]["timestamp"] == 1796313457
+        assert skills["hermes-agent"]["createdAt"] == 1795000000 and skills["hermes-agent"]["timestamp"] == 1796314821
+        assert skills["deep-one"]["createdAt"] == 1795219200 and skills["deep-one"]["timestamp"]
+        assert skills["github"]["category"] == "software-development" and skills["deep-one"]["category"] == "research" and skills["flat-one"]["category"] == ""
+        assert all(n["description"].startswith("Use when testing") and n["timestamp"] and n["createdAt"] for n in skills.values())
+        assert "# deep-one" in m._node("deep-one")["content"]
+        (home / "skills" / ".usage.json").write_text("{ damaged", encoding="utf-8")
+        assert sum(n["kind"] == "skill" for n in m._graph()["nodes"]) == 6
     finally:
         os.environ["HERMES_HOME"] = old
 

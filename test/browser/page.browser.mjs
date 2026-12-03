@@ -242,9 +242,45 @@ try {
     assert.ok((await num($, "lit")) < (await num($, "count")));
   });
 
+  await step("traces: a stuck run reads as failures, folds into one row that opens; map labels stay inside", async () => {
+    await page.click(tid("clear")).catch(() => {});
+    await $.seg("sort", "path");
+    await page.waitForTimeout(1200); // the refile glide
+    const id = await page.evaluate((sel) => { const A = document.querySelector(sel).__atlas.current; return A.graph.leaves.find((n) => String(n.id).startsWith("synth-stuck"))?.id ?? null; }, $.rootSel);
+    assert.ok(id, "the stuck session is among the newest traces");
+    const labels = () => page.evaluate((sel) => ({ ...document.querySelector(sel + " canvas").__labels }), $.rootSel);
+    const before = await labels();
+    const d = await $.dot(id, 3);
+    await page.mouse.click(d.x, d.y);
+    await page.waitForSelector(tid("timeline"), { timeout: 6000 });
+    const g = page.locator(tid("timeline-group"));
+    assert.equal(await g.count(), 1);
+    assert.equal(await g.getAttribute("data-out"), "error"); assert.equal(await g.getAttribute("data-n"), "6");
+    assert.match(await g.textContent(), /failed ×6/);
+    const red = await g.evaluate((el) => getComputedStyle(el).backgroundColor);
+    assert.notEqual(red, "rgba(0, 0, 0, 0)", "the group is tinted");
+    const folded = await page.locator(tid("timeline-rows") + " li").count();
+    await g.click();
+    assert.equal(await g.getAttribute("aria-expanded"), "true");
+    assert.equal(await page.locator(tid("timeline-rows") + " li").count(), folded + 12, "six calls and six results under it");
+    assert.equal(await page.locator(tid("timeline-rows") + ' .matlas-item[data-kind="result"][data-out="error"]').count(), 6);
+    assert.equal(await page.locator(tid("timeline-rows") + ' [data-kind="result"] .matlas-out').first().textContent(), "failed");
+    await shot(page, "traces-failed-run.png");
+    await g.click();
+    assert.equal(await page.locator(tid("timeline-rows") + " li").count(), folded);
+    // the other sessions step back while this one is read, and nothing is drawn past the canvas sides
+    assert.equal(await num($, "lit"), 14, "only this session's events stay lit");
+    await page.waitForTimeout(600);
+    const after = await labels();
+    assert.ok(after.drawn > before.drawn && after.outside === 0, "labels inside the canvas: " + JSON.stringify(after));
+    assert.ok(after.dropped > before.dropped, "other sessions' edge tags are not drawn: " + JSON.stringify(after));
+    await page.click(tid("timeline-close"));
+  });
+
   await step("tools: failures lens, card lists recent calls that link to their session", async () => {
     await $.dataset("tools");
     await $.seg("sort", "health"); await $.seg("sort", "recency"); await $.seg("sort", "use");
+    await page.waitForTimeout(1200); // the refile glide
     const d = await $.dot(0);
     await page.mouse.click(d.x, d.y);
     await page.waitForSelector(tid("card-rows"));

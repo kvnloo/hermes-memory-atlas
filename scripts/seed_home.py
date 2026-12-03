@@ -102,6 +102,19 @@ def seed_sessions(home: Path, rng: random.Random, n: int) -> dict[str, int]:
             calls += tool_n
             meta.append((sid, started, t, f"{rng.choice(TOPICS)} #{i}", rng.randint(2_000, 400_000), rng.randint(200, 20_000), round(rng.uniform(0.001, 2.5), 4) if rng.random() < 0.8 else None,
                          f"synth-{rng.randrange(max(1, i)):04d}" if source == "subagent" and i else None, 1 if rng.random() < 0.04 else 0, tool_n))
+        # One stuck run, the newest session: the same tool error six times in a row under a long title. It is what
+        # the trace timeline folds into one "failed x6" row and what the map must label without clipping.
+        # (No rng here: the sessions above stay what they were.)
+        sid, t = "synth-stuck", now - 400
+        db.create_session(sid, "cli", model=MODELS[0])
+        db.append_message(sid, "user", "Take the lock and run the job (synthetic request, stuck)", timestamp=t)
+        for k in range(6):
+            tool, cid = TOOLS[k % 3], f"call_stuck_{k}"
+            db.append_message(sid, "assistant", "", tool_calls=[{"id": cid, "type": "function", "function": {"name": tool, "arguments": json.dumps({"query": "lock"})}}], timestamp=t + 10 * k + 1)
+            db.append_message(sid, "tool", json.dumps({"error": "synthetic failure: the lock is still held"}), tool_name=tool, tool_call_id=cid, timestamp=t + 10 * k + 5)
+        db.append_message(sid, "assistant", "The lock never came free (synthetic reply).", timestamp=t + 70, token_count=120)
+        messages, calls = messages + 14, calls + 6
+        meta.append((sid, t, t + 70, "Synthetic stuck run: the same lock error, again and again and again", 9_000, 400, 0.02, None, 0, 6))
     finally:
         db.close()
     # Backdate and fill the columns a live agent sets over time. This is the seed's own fresh file.
@@ -114,7 +127,7 @@ def seed_sessions(home: Path, rng: random.Random, n: int) -> dict[str, int]:
         con.execute(f"UPDATE sessions SET {', '.join(k + ' = ?' for k in sets)} WHERE id = ?", [*sets.values(), sid])
     con.commit()
     con.close()
-    return {"sessions": n, "messages": messages, "toolCalls": calls}
+    return {"sessions": n + 1, "messages": messages, "toolCalls": calls}
 
 
 def main() -> None:

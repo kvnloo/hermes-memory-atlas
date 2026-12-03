@@ -1,8 +1,8 @@
 // The side panel: the card of the picked dot, and for traces the picked session's timeline.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@hermes/plugin-sdk";
 import { rest } from "../store.js";
-import { topTools } from "../model.js";
+import { topTools, timelineRows, failed } from "../model.js";
 import { fmtTime } from "../datasets/common.js";
 
 // One GET to the plugin's backend, kept while the path stays the same.
@@ -19,7 +19,7 @@ export function useFetch(path) {
 
 const TONE = { error: "var(--ui-red)", refused: "var(--ui-yellow)", ok: "var(--ui-green)" };
 
-export function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, sheet }) {
+export function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, onSame, sheet }) {
   const text = useFetch(card.text?.path ?? null);
   const trace = useFetch(datasetId === "sessions" && !(card.chips?.length) ? `/traces?session=${encodeURIComponent(item.id)}&per=400` : null);
   const chips = card.chips?.length ? card.chips : topTools(trace.data?.sessions?.[0]?.events);
@@ -38,13 +38,26 @@ export function Card({ card, item, datasetId, names, onClose, onPick, onOpenSess
         <button className="matlas-item" onClick={() => onTrace(r.trace)} title="Show this session's trace"><b>{r.tone ? <i style={{ background: TONE[r.tone] ?? "var(--ui-text-quaternary)" }} /> : null}{r.title}</b><span>{r.sub}</span></button></li>)}</ul></> : null}
       {links.length ? <><div className="matlas-h">Linked</div><div className="matlas-tags" data-testid="card-links">{links.map((id) => <button key={id} className="matlas-tag" onClick={() => onPick(id)}>{names.get(id)}</button>)}</div></> : null}
       {card.actions?.length ? <div className="matlas-acts">{card.actions.map((a) => <Button key={a.id} size="sm" variant={a.id === "open" ? "default" : "outline"} data-testid={`act-${a.id}`}
-        onClick={() => (a.trace ? onTrace(a.trace) : onOpenSession(a.session))}>{a.label}</Button>)}</div> : null}
+        onClick={() => (a.same ? onSame?.(a.same) : a.trace ? onTrace(a.trace) : onOpenSession(a.session))}>{a.label}</Button>)}</div> : null}
     </div>
   </aside>;
 }
 
 // A session's stored events in order: user turn -> reply -> tool call -> result. Only what the store has.
+// A failed result reads as a failure (tinted and labelled; the outcome is the backend's estimate); a run of the
+// same failure folds into one row (x20) that opens to show each.
+const FAIL = { error: "failed", refused: "refused" };
 export function Timeline({ session, items, current, upTo, onPick, onClose, onOpenSession, sheet, colorOf, card }) {
+  const [open, setOpen] = useState(() => new Set());
+  const rows = useMemo(() => timelineRows(items), [items]);
+  const list = useRef(null);
+  const toggle = (gid) => setOpen((s) => { const n = new Set(s); n.has(gid) ? n.delete(gid) : n.add(gid); return n; });
+  // playback: the row being played stays in view
+  useEffect(() => { if (upTo == null || upTo < 0) return; list.current?.querySelector(`[data-at~="${Math.min(upTo, items.length - 1)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [upTo, items.length, open]);
+  const row = (t, i, inGroup) => { const e = t.row, bad = failed(e); return <li key={t.id} data-at={i} style={{ opacity: upTo != null && i > upTo ? 0.35 : 1 }}>
+    <button className="matlas-item" aria-current={current === t.id} data-kind={e.kind} data-out={bad && e.kind === "result" ? e.out : undefined} onClick={() => onPick(t.id)} style={{ paddingLeft: inGroup ? 38 : e.kind === "user" ? 4 : e.kind === "assistant" ? 14 : 24 }}>
+      <b><i style={{ background: colorOf(t) }} />{t.name}{bad ? <em className="matlas-out" data-out={e.out}>{FAIL[e.out]}</em> : null}</b>
+      <span>{e.preview ?? e.args?.text ?? (e.args?.keys?.length ? `args: ${e.args.keys.join(", ")}` : e.chars != null ? `${e.chars} characters` : "")}</span></button></li>; };
   return <aside className="matlas-side" data-testid="timeline" ref={sheet} aria-label="Trace timeline">
     <header><div><div className="matlas-kicker">Trace · {session.source}{session.model ? ` · ${session.model}` : ""}</div><div className="matlas-title">{session.title || "Untitled session"}</div></div>
       <Button variant="ghost" size="sm" data-testid="timeline-close" aria-label="Close" onClick={onClose}>Close</Button></header>
@@ -52,10 +65,18 @@ export function Timeline({ session, items, current, upTo, onPick, onClose, onOpe
       <ul className="matlas-meta"><li>started {fmtTime(session.started)} · {items.length} events{session.more ? " (first part)" : ""}</li>
         {session.parent ? <li>spawned by another session</li> : null}{session.children?.length ? <li>spawned {session.children.length} {session.children.length === 1 ? "session" : "sessions"}</li> : null}</ul>
       {card ? <><div className="matlas-h" data-testid="event-title">{card.title === `Turn ${items.find((t) => t.id === current)?.row.turn}` ? card.kicker.split(" · ")[0] : card.kicker} · {card.title}</div>{card.body ? <pre className="matlas-pre" data-testid="card-body">{card.body}</pre> : card.bodyOff ? <p className="matlas-note" data-testid="card-notext">Text previews are off. Turn them on in Customize to read it here.</p> : null}</> : null}
-      <ul className="matlas-list" data-testid="timeline-rows">{items.map((t, i) => { const e = t.row; return <li key={t.id} style={{ opacity: upTo != null && i > upTo ? 0.35 : 1 }}>
-        <button className="matlas-item" aria-current={current === t.id} data-kind={e.kind} onClick={() => onPick(t.id)} style={{ paddingLeft: e.kind === "user" ? 4 : e.kind === "assistant" ? 14 : 24 }}>
-          <b><i style={{ background: colorOf(t) }} />{t.name}{e.out && e.out !== "ok" ? ` · ${e.out}` : ""}</b>
-          <span>{e.preview ?? e.args?.text ?? (e.args?.keys?.length ? `args: ${e.args.keys.join(", ")}` : e.chars != null ? `${e.chars} characters` : "")}</span></button></li>; })}</ul>
+      <ul className="matlas-list" data-testid="timeline-rows" ref={list}>{rows.map((r) => {
+        if (!r.group) return row(r.t, r.i, false);
+        const g = r.group, isOpen = open.has(g.id), done = upTo == null ? g.n : g.results.filter((i) => i <= upTo).length, has = g.members.some((m) => m.t.id === current);
+        const names = g.names.slice(0, 3).join(", ") + (g.names.length > 3 ? ` +${g.names.length - 3}` : ""), head = g.members.find((m) => m.t.row.kind === "result").t.row;
+        return [<li key={`g:${g.id}`} data-at={isOpen ? undefined : g.members.map((m) => m.i).join(" ")} style={{ opacity: upTo != null && g.first > upTo ? 0.35 : 1 }}>
+          <button className="matlas-item matlas-group" data-testid="timeline-group" data-out={g.out} data-n={g.n} aria-expanded={isOpen} aria-current={!isOpen && has}
+            title={isOpen ? "Fold these back into one row" : "Show each of these results"} onClick={() => toggle(g.id)} style={{ paddingLeft: 24 }}>
+            <b><u aria-hidden="true">{isOpen ? "▾" : "▸"}</u>{names}<em className="matlas-out" data-out={g.out}>{FAIL[g.out]} ×{done === g.n ? g.n : `${done} of ${g.n}`}</em></b>
+            <span>{head.preview ?? `the same result ${g.n} times in a row`} · {isOpen ? "fold" : "show each"}</span>
+            <span className="matlas-wall" aria-hidden="true">{g.results.map((i, k) => <i key={i} data-on={k < done} />)}</span></button></li>,
+          ...(isOpen ? g.members.map((m) => row(m.t, m.i, true)) : [])];
+      })}</ul>
       <div className="matlas-acts"><Button size="sm" data-testid="act-open" onClick={() => onOpenSession(session.id)}>Open session</Button></div>
     </div>
   </aside>;

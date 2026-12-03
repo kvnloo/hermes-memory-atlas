@@ -31,7 +31,7 @@ export const SECTIONS = [
     </> },
   { id: "privacy", title: "Message text", blurb: "Off by default. The maps work from counts, names and times alone.",
     body: (s, set) => <Toggle id="previews" title="Show short text previews" hint="the first 240 characters of a message, tool arguments or result, on cards and trace timelines. Read from your local session store, shown only here, never sent anywhere."
-      value={s.previews} onChange={(v) => set({ previews: v })} /> },
+      value={s.previews === true} onChange={(v) => set({ previews: v })} /> },
   { id: "look", title: "Motion and look", blurb: "",
     body: (s, set) => <>
       <Toggle id="pulse" title="Live pulse" hint="a wedge glows when something in it was just used; recent dots send out slow rings" value={s.pulse} onChange={(v) => set({ pulse: v })} />

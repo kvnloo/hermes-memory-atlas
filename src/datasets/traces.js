@@ -10,6 +10,8 @@ const KIND_ORDER = ["user", "assistant", "call", "result"];
 const OUT = { ok: band("ok", "Worked", "#4fd69a", "#1f8a5b", "result looks fine"), error: band("error", "Errors", "#ff6b5f", "#d6453d", "result looks like an error"),
   refused: band("refused", "Refused", "#ffbf4d", "#c27c0e", "blocked or denied") };
 const OUT_ORDER = ["ok", "error", "refused"];
+// A ring name the map can draw whole: a long session title is cut with an ellipsis (the card keeps the full title).
+export const short = (s, n = 28) => { const c = [...String(s ?? "").replace(/\s+/g, " ").trim()]; return c.length <= n ? c.join("") : c.slice(0, n - 1).join("").replace(/[\s…]+$/, "") + "…"; };
 const label = (e) => (e.kind === "user" ? `Turn ${e.turn}` : e.kind === "assistant" ? "Reply" : e.name || e.kind);
 
 export function buildTraces(payload, opts = {}) {
@@ -23,7 +25,7 @@ export function buildTraces(payload, opts = {}) {
   const spec = {
     id: "traces", title: "Event traces", noun: ["event", "events"],
     dims: {
-      session: { name: "Session", legend: "which session", of: (e) => [e.sid, e.stitle, e.si], order: (id) => sessions.findIndex((s) => s.id === id) },
+      session: { name: "Session", legend: "which session", of: (e) => [e.sid, short(e.stitle), e.si], order: (id) => sessions.findIndex((s) => s.id === id) },
       turn: { name: "Turn", legend: "which user turn", of: (e) => [`${e.sid}:${e.turn}`, `Turn ${e.turn}`, e.turn], lens: false },
       kind: { name: "Kind", legend: "ask, reply, call, result", of: (e) => [e.kind, KINDS[e.kind]?.name ?? e.kind, KIND_ORDER.indexOf(e.kind)], order: (id) => KIND_ORDER.indexOf(id),
         fixed: Object.fromEntries(KIND_ORDER.map((k) => [k, { hue: [KINDS[k].color, KINDS[k].night], ask: KINDS[k].ask }])) },
