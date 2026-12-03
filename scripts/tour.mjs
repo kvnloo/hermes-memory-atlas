@@ -3,6 +3,7 @@
 //
 //   HERMES_PYTHON=<hermes python> node scripts/tour.mjs --home /path/to/HERMES_HOME [--out docs/media]
 //       [--only desktop|mobile] [--previews] [--window 7|30|90|all] [--pace 1] [--no-video] [--shots]
+//   node scripts/tour.mjs --story pick --home <home> --out <dir>    separate named clips for one story: see story.mjs
 //
 //   --home      the Hermes home to read. Without it a temporary home is seeded with synthetic data.
 //   --previews  turn message text previews on in the setup flow (off by default, as in the plugin).
@@ -27,6 +28,14 @@ const only = opt("only", ""), pace = Number(opt("pace", "1")) || 1, win = opt("w
 const SIZES = [["desktop", { width: 1440, height: 900 }], ["mobile", { width: 390, height: 844 }]].filter(([n]) => !only || n === only);
 const tid = (id) => `[data-testid="${id}"]`;
 mkdirSync(out, { recursive: true });
+
+// --story <name>: separate named clips that follow one story (scripts/story.mjs) instead of the one long tour
+if (opt("story", null)) {
+  const { runStory } = await import("./story.mjs");
+  const bad = await runStory({ story: opt("story"), home: home ? resolve(home) : null, out, only, pace, day: opt("day", "2026-12-01"), shots: flag("shots"), clips: opt("clips", "").split(",").filter(Boolean) })
+    .catch((e) => { console.error(String(e?.message ?? e)); return 1; });
+  process.exit(bad ? 1 : 0);
+}
 
 const browser = await launch(chromium);
 const H = await startHarness({ home: home ? resolve(home) : null }).catch(async (e) => { await browser.close(); throw e; });
