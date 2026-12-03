@@ -1,0 +1,39 @@
+// Browser harness: runs the real plugin entry against the SDK stand-in and the plugin's real backend
+// (scripts/serve.py serves this page and mounts dashboard/plugin_api.py at /api/plugins/memory-atlas).
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import plugin from "../src/plugin.jsx";
+import { host, setMode } from "./sdk-stub.jsx";
+
+const reg = { routes: [], nav: [], palette: [], settings: [] };
+const KEY = "memory-atlas:";
+const ctx = {
+  storage: {
+    get: (k, d) => { try { const v = localStorage.getItem(KEY + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set: (k, v) => localStorage.setItem(KEY + k, JSON.stringify(v)),
+    remove: (k) => localStorage.removeItem(KEY + k),
+  },
+  rest: async (path) => { const r = await fetch("/api/plugins/memory-atlas" + path); if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json(); },
+  register: (c) => { (c.area === "routes" ? reg.routes : c.area === "sidebar.nav" ? reg.nav : c.area === "palette" ? reg.palette : reg.settings).push(c); },
+  registerMany: (list) => list.forEach(ctx.register),
+  registerSettingsPage: (p) => reg.settings.push(p),
+  onDispose: () => {},
+};
+plugin.register(ctx);
+
+function App() {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => { const f = () => setHash(location.hash); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  const settings = hash.startsWith("#/settings");
+  return <div className="app">
+    <nav className="app-nav">
+      {reg.nav.map((n) => <button key={n.id} data-testid="nav" onClick={() => host.navigate(n.data.path)}>{n.data.label}</button>)}
+      <button data-testid="nav-settings" onClick={() => host.navigate("/settings")}>Settings</button>
+      {reg.palette.map((c) => <button key={c.id} data-testid={`cmd-${c.id}`} onClick={c.data.run}>{c.data.label}</button>)}
+      <button data-testid="theme" onClick={() => setMode(document.documentElement.dataset.theme === "dark" ? "light" : "dark")}>Theme</button>
+    </nav>
+    <main className="app-main">{settings ? <div className="app-settings">{reg.settings[0]?.render()}</div> : reg.routes[0]?.render()}</main>
+  </div>;
+}
+if (!location.hash) location.hash = "#/memory-atlas";
+createRoot(document.getElementById("root")).render(<App />);
