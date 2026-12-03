@@ -59,7 +59,7 @@ function normalize(raw) {
   }]));
   out.window = oneOf(String(s.window ?? ""), WINDOWS.map((w) => w[0]), D.window);
   out.include = { subagent: !!s.include?.subagent, cron: !!s.include?.cron, hidden: !!s.include?.hidden };
-  out.previews = !!s.previews;
+  out.previews = s.previews === "results" || s.previews === "failures" ? s.previews : !!s.previews;
   out.pulse = s.pulse == null ? D.pulse : !!s.pulse;
   out.refresh = oneOf(String(s.refresh ?? ""), REFRESH.map((r) => r[0]), D.refresh);
   out.theme = oneOf(s.theme, ["app", "dark", "light"], D.theme);
@@ -80,7 +80,8 @@ function pathFor(id, s, extra = {}) {
   q.set("days", s.window === "all" ? "0" : s.window);
   const inc = Object.entries(s.include).filter(([, v]) => v).map(([k]) => k);
   if (inc.length) q.set("include", inc.join(","));
-  if (id !== "sessions" && s.previews) q.set("previews", "1");
+  if (id !== "sessions" && s.previews === true) q.set("previews", "1");
+  if (id === "traces" && (s.previews === "results" || s.previews === "failures")) q.set("previews", s.previews);
   if (id === "sessions") q.set("limit", "5000");
   if (id === "traces" && extra.session) q.set("session", extra.session);
   return `/${id}?${q}`;
@@ -214,6 +215,18 @@ button.matlas-tag:hover{background:var(--ui-control-hover-background)}
 .matlas-item b{display:block;font-weight:500;overflow-wrap:anywhere}
 .matlas-item span{color:var(--ui-text-tertiary);font-size:12px;overflow-wrap:anywhere}
 .matlas-item i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.matlas-out{font-style:normal;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-left:8px;padding:0 5px;border-radius:3px;color:var(--ui-red);background:color-mix(in srgb,var(--ui-red) 16%,transparent);white-space:nowrap}
+.matlas-out[data-out="refused"]{color:var(--ui-yellow);background:color-mix(in srgb,var(--ui-yellow) 16%,transparent)}
+.matlas-item[data-out="error"]{background:color-mix(in srgb,var(--ui-red) 11%,transparent);box-shadow:inset 3px 0 0 var(--ui-red)}
+.matlas-item[data-out="refused"]{background:color-mix(in srgb,var(--ui-yellow) 10%,transparent);box-shadow:inset 3px 0 0 var(--ui-yellow)}
+.matlas-item[data-out="error"]:hover{background:color-mix(in srgb,var(--ui-red) 18%,transparent)}
+.matlas-item[data-out="refused"]:hover{background:color-mix(in srgb,var(--ui-yellow) 17%,transparent)}
+.matlas-item[data-out][aria-current="true"]{outline:1px solid var(--ui-stroke-secondary);outline-offset:-1px}
+.matlas-group u{text-decoration:none;display:inline-block;width:14px;color:var(--ui-text-tertiary)}
+.matlas-wall{display:flex;flex-wrap:wrap;gap:2px;margin-top:5px}
+.matlas-item .matlas-wall i{width:9px;height:12px;border-radius:2px;margin:0;background:var(--ui-stroke-secondary)}
+.matlas-item[data-out="error"] .matlas-wall i[data-on="true"]{background:var(--ui-red)}
+.matlas-item[data-out="refused"] .matlas-wall i[data-on="true"]{background:var(--ui-yellow)}
 .matlas-acts{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 0}
 .matlas-foot{display:flex;gap:10px;align-items:center;padding:5px 12px;border-top:1px solid var(--ui-stroke-tertiary);color:var(--ui-text-tertiary);font-size:12px;min-height:28px}
 .matlas-foot .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -249,7 +262,7 @@ button.matlas-tag:hover{background:var(--ui-control-hover-background)}
 `;
 
 // src/ui/Page.jsx
-import { useCallback, useEffect as useEffect3, useMemo, useRef as useRef2, useState as useState3 } from "react";
+import { useCallback, useEffect as useEffect3, useMemo as useMemo2, useRef as useRef3, useState as useState3 } from "react";
 import { Button as Button3, SegmentedControl as SegmentedControl2, host, useTheme } from "@hermes/plugin-sdk";
 
 // node_modules/atlas-engine/src/core/color.js
@@ -574,7 +587,9 @@ function assemble(spec, rows, opts = {}) {
     groups: groups.length ? groups : [{ id: "none", name: "Nothing yet", color: GREY[0], night: GREY[1], ask: "no data in this window" }],
     lenses,
     radius: spec.radius,
-    activity: spec.activity
+    activity: spec.activity,
+    count: spec.count
+    // count(items) -> the count line, when one noun will not do
   };
   return { adapter, items, order, orders: spec.orders };
 }
@@ -625,7 +640,12 @@ function buildSkills(graph, opts = {}) {
   const spec = {
     id: "skills",
     title: "Skills & memories",
-    noun: ["memory", "memories"],
+    noun: ["item", "items"],
+    // two kinds of thing on one map: the count names both
+    count: (items) => {
+      const m = items.filter((n) => n.kind === "memory").length, k = items.length - m, w = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+      return [k ? w(k, "skill", "skills") : null, m ? w(m, "memory", "memories") : null].filter(Boolean).join(" \xB7 ");
+    },
     dims: {
       purpose: {
         name: "Purposes",
@@ -696,6 +716,7 @@ function buildSkills(graph, opts = {}) {
 }
 
 // src/datasets/sessions.js
+var taskOf = (title) => String(title ?? "").replace(/\s+#\d+$/, "").trim().toLowerCase();
 function buildSessions(payload, opts = {}) {
   const rows = (payload?.sessions ?? []).filter((s) => s && s.id);
   const latest = Math.max(0, ...rows.map((s) => s.last ?? s.started ?? 0));
@@ -740,6 +761,15 @@ function buildSessions(payload, opts = {}) {
     })
   };
   const built = assemble(spec, rows, opts);
+  const runs = /* @__PURE__ */ new Map();
+  for (const s of rows) {
+    const k = taskOf(s.title);
+    if (k) runs.set(k, [...runs.get(k) ?? [], String(s.id)]);
+  }
+  const sameAs = (s) => {
+    const r = runs.get(taskOf(s.title));
+    return r && r.length > 1 ? r : null;
+  };
   return {
     ...built,
     total: payload?.total ?? rows.length,
@@ -747,11 +777,12 @@ function buildSessions(payload, opts = {}) {
     related: () => [],
     pins: [{ id: "tools", label: "Used tools", test: (t) => (t.row.toolCalls ?? 0) > 0 }, { id: "children", label: "Delegated", test: (t) => !!t.row.parent }],
     card: (t) => {
-      const s = t.row;
+      const s = t.row, same = sameAs(s);
       return {
         kicker: [pretty(s.source), s.model].filter(Boolean).join(" \xB7 "),
         title: t.name,
         meta: [
+          same ? `this task ran ${same.length} times (sessions with this title)` : null,
           `started ${fmtTime(s.started)}`,
           s.ended ? `ended ${fmtTime(s.ended)}` : "no end recorded",
           `${s.messages ?? 0} messages \xB7 ${s.toolCalls ?? 0} tool calls`,
@@ -761,7 +792,11 @@ function buildSessions(payload, opts = {}) {
         ].filter(Boolean),
         chips: s.tools ?? [],
         chipsLabel: "Top tools",
-        actions: [{ id: "open", label: "Open session", session: s.id }, { id: "trace", label: "Show its trace", trace: s.id }]
+        actions: [
+          { id: "open", label: "Open session", session: s.id },
+          { id: "trace", label: "Show its trace", trace: s.id },
+          ...same ? [{ id: "same", label: `Show all ${same.length} runs`, same }] : []
+        ]
       };
     }
   };
@@ -859,6 +894,10 @@ var OUT = {
   refused: band("refused", "Refused", "#ffbf4d", "#c27c0e", "blocked or denied")
 };
 var OUT_ORDER = ["ok", "error", "refused"];
+var short = (s, n = 28) => {
+  const c = [...String(s ?? "").replace(/\s+/g, " ").trim()];
+  return c.length <= n ? c.join("") : c.slice(0, n - 1).join("").replace(/[\s…]+$/, "") + "\u2026";
+};
 var label = (e) => e.kind === "user" ? `Turn ${e.turn}` : e.kind === "assistant" ? "Reply" : e.name || e.kind;
 function buildTraces(payload, opts = {}) {
   const sessions = (payload?.sessions ?? []).filter((s) => s && s.id);
@@ -873,7 +912,7 @@ function buildTraces(payload, opts = {}) {
     title: "Event traces",
     noun: ["event", "events"],
     dims: {
-      session: { name: "Session", legend: "which session", of: (e) => [e.sid, e.stitle, e.si], order: (id) => sessions.findIndex((s) => s.id === id) },
+      session: { name: "Session", legend: "which session", of: (e) => [e.sid, short(e.stitle), e.si], order: (id) => sessions.findIndex((s) => s.id === id) },
       turn: { name: "Turn", legend: "which user turn", of: (e) => [`${e.sid}:${e.turn}`, `Turn ${e.turn}`, e.turn], lens: false },
       kind: {
         name: "Kind",
@@ -950,7 +989,7 @@ function legend(built, org) {
 }
 var sinceOf = (built, seen) => seen ? built.items.filter((t) => (t.born || 0) > seen).map((t) => t.id) : [];
 var replayOrder = (built) => [...built.items].sort((a, b) => (a.born || 0) - (b.born || 0) || (a.seq ?? 0) - (b.seq ?? 0) || String(a.id).localeCompare(String(b.id)));
-function litFor(built, org, { groups, pins, since, replay } = {}) {
+function litFor(built, org, { groups, pins, since, replay, only } = {}) {
   let ids = null;
   const keep = (test) => {
     ids = (ids ?? built.items).filter(test);
@@ -965,12 +1004,65 @@ function litFor(built, org, { groups, pins, since, replay } = {}) {
     const s = new Set(replay);
     keep((t) => s.has(t.id));
   }
+  if (only) {
+    const s = new Set(only);
+    keep((t) => s.has(t.id));
+  }
   return ids ? ids.map((t) => t.id) : null;
 }
 var signature = (built) => new Map(built.items.map((t) => [t.id, `${t.ts}|${t.sub}`]));
 function changed(was, built) {
   if (!was) return [];
   return built.items.filter((t) => was.get(t.id) !== `${t.ts}|${t.sub}`).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+var failed = (e) => e.out === "error" || e.out === "refused";
+function timelineRows(items, min = 3) {
+  const key = (t) => t.row.kind === "result" && failed(t.row) ? `${t.row.out}|${t.row.sig ?? t.row.chars}` : null;
+  const callAt = /* @__PURE__ */ new Map();
+  items.forEach((t, i) => {
+    if (t.row.kind === "call" && t.row.call) callAt.set(t.row.call, i);
+  });
+  const res = items.map((_, i) => i).filter((i) => items[i].row.kind === "result"), groupOf = /* @__PURE__ */ new Map();
+  const talk = (a, b) => {
+    for (let i = a + 1; i < b; i++) if (items[i].row.kind === "user" || items[i].row.kind === "assistant") return true;
+    return false;
+  };
+  for (let a = 0; a < res.length; ) {
+    const k = key(items[res[a]]);
+    let b = a + 1;
+    if (k) while (b < res.length && key(items[res[b]]) === k && !talk(res[b - 1], res[b])) b++;
+    if (k && b - a >= min) {
+      const g = { id: items[res[a]].id, out: items[res[a]].row.out, n: b - a, members: [], results: [] };
+      for (let j = a; j < b; j++) {
+        const c = callAt.get(items[res[j]].row.call);
+        if (c != null && !groupOf.has(c)) groupOf.set(c, g);
+        groupOf.set(res[j], g);
+        g.results.push(res[j]);
+      }
+    }
+    a = b;
+  }
+  const rows = [], seen = /* @__PURE__ */ new Set();
+  items.forEach((t, i) => {
+    const g = groupOf.get(i);
+    if (!g) {
+      rows.push({ t, i });
+      return;
+    }
+    g.members.push({ t, i });
+    if (!seen.has(g)) {
+      seen.add(g);
+      rows.push({ group: g });
+    }
+  });
+  for (const g of seen) {
+    const n = /* @__PURE__ */ new Map();
+    for (const i of g.results) n.set(items[i].name, (n.get(items[i].name) ?? 0) + 1);
+    g.names = [...n.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([name]) => name);
+    g.first = g.members[0].i;
+    g.last = g.members[g.members.length - 1].i;
+  }
+  return rows;
 }
 function topTools(events, k = 6) {
   const n = /* @__PURE__ */ new Map();
@@ -2721,31 +2813,83 @@ function createAtlas({
 
 // src/ui/Map.jsx
 import { jsx } from "react/jsx-runtime";
-function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, apiRef, onTap, onHold, sheet }) {
+var PAD = 8;
+var TAG = /^‹ | ›$/;
+function guardText(el, rule, stats) {
+  const ctx2 = el.getContext("2d");
+  if (!ctx2 || ctx2.__matlas) return;
+  ctx2.__matlas = true;
+  const fit = (str, x) => {
+    const m = ctx2.getTransform();
+    if (m.b || m.c || m.e || m.f || !m.a) return [str, x];
+    const W = el.width / m.a, room = W - 2 * PAD;
+    let s = String(str), w = ctx2.measureText(s).width;
+    if (w > room) {
+      const c = [...s];
+      while (c.length > 1 && ctx2.measureText(c.join("") + "\u2026").width > room) c.pop();
+      s = c.join("").trimEnd() + "\u2026";
+      w = ctx2.measureText(s).width;
+      stats.cut++;
+    }
+    const al = ctx2.textAlign, l = al === "center" ? x - w / 2 : al === "right" || al === "end" ? x - w : x;
+    const nx = l < PAD ? x + (PAD - l) : l + w > W - PAD ? x - (l + w - (W - PAD)) : x;
+    stats.drawn++;
+    if (nx !== x) stats.moved++;
+    if (l + (nx - x) < 0 || l + (nx - x) + w > W) stats.outside++;
+    return [s, nx];
+  };
+  for (const name of ["fillText", "strokeText"]) {
+    const draw = ctx2[name].bind(ctx2);
+    ctx2[name] = (str, x, y, ...rest2) => {
+      const keep = rule();
+      if (keep != null && TAG.test(String(str)) && String(str).replace(TAG, "") !== keep) {
+        stats.dropped++;
+        return;
+      }
+      const [s, nx] = fit(str, x);
+      draw(s, nx, y, ...rest2);
+    };
+  }
+}
+function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, apiRef, onTap, onHold, sheet }) {
   const wrap = useRef(null), canvas = useRef(null), atlas = useRef(null);
   const live = useRef({});
-  live.current = { built, pulse, onTap, onHold, sheet };
+  live.current = { built, pulse, onTap, onHold, sheet, keep: keep == null ? null : String(keep).toUpperCase() };
   const shown = useRef(null);
   useEffect(() => {
     const el = canvas.current;
-    const A = createAtlas({
-      canvas: el,
-      title: "Memory Atlas",
-      caps: true,
-      layoutOpts: layout2,
-      leafOrder: (a, b) => live.current.built?.leafOrder?.(a, b) ?? 0,
-      activity: (t) => live.current.pulse ? live.current.built?.adapter.activity?.(t) ?? 0 : 0,
-      // the free map: on a narrow page the card is a sheet over the bottom of the canvas
-      region: () => {
-        const r = el.getBoundingClientRect(), s = live.current.sheet?.current?.getBoundingClientRect();
-        const h = s && s.top > r.top && s.top < r.bottom && s.width >= r.width - 2 ? s.top - r.top : r.height;
-        return { x: 0, y: 0, w: r.width, h: Math.max(120, h) };
-      },
-      onTap: (n) => live.current.onTap?.(n ?? null),
-      onHold: (...a) => live.current.onHold?.(...a),
-      onGroup: () => {
-      }
-    });
+    const made = [], create = document.createElement;
+    document.createElement = function(tag, ...rest2) {
+      const node = create.call(this, tag, ...rest2);
+      if (String(tag).toLowerCase() === "canvas") made.push(node);
+      return node;
+    };
+    let A;
+    const stats = el.__labels = { drawn: 0, moved: 0, cut: 0, dropped: 0, outside: 0 };
+    const rule = () => live.current.keep;
+    try {
+      A = createAtlas({
+        canvas: el,
+        title: "Memory Atlas",
+        caps: true,
+        layoutOpts: layout2,
+        leafOrder: (a, b) => live.current.built?.leafOrder?.(a, b) ?? 0,
+        activity: (t) => live.current.pulse ? live.current.built?.adapter.activity?.(t) ?? 0 : 0,
+        // the free map: on a narrow page the card is a sheet over the bottom of the canvas
+        region: () => {
+          const r = el.getBoundingClientRect(), s = live.current.sheet?.current?.getBoundingClientRect();
+          const h = s && s.top > r.top && s.top < r.bottom && s.width >= r.width - 2 ? s.top - r.top : r.height;
+          return { x: 0, y: 0, w: r.width, h: Math.max(120, h) };
+        },
+        onTap: (n) => live.current.onTap?.(n ?? null),
+        onHold: (...a) => live.current.onHold?.(...a),
+        onGroup: () => {
+        }
+      });
+    } finally {
+      document.createElement = create;
+    }
+    for (const c of [el, ...made]) guardText(c, rule, stats);
     atlas.current = A;
     if (apiRef) apiRef.current = A;
     shown.current = null;
@@ -2793,6 +2937,9 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, apiRef, onTap
     atlas.current?.setLit(lit);
   }, [lit, built, org, layout2]);
   useEffect(() => {
+    atlas.current?.kick();
+  }, [keep]);
+  useEffect(() => {
     const A = atlas.current;
     if (!A) return;
     A.setMotion(!!pulse);
@@ -2803,7 +2950,7 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, apiRef, onTap
 }
 
 // src/ui/Card.jsx
-import { useEffect as useEffect2, useState } from "react";
+import { useEffect as useEffect2, useMemo, useRef as useRef2, useState } from "react";
 import { Button } from "@hermes/plugin-sdk";
 import { Fragment, jsx as jsx2, jsxs } from "react/jsx-runtime";
 function useFetch(path) {
@@ -2819,7 +2966,7 @@ function useFetch(path) {
   return st.path === path ? st : { path, data: null, error: null, loading: !!path };
 }
 var TONE = { error: "var(--ui-red)", refused: "var(--ui-yellow)", ok: "var(--ui-green)" };
-function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, sheet }) {
+function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, onSame, sheet }) {
   const text = useFetch(card.text?.path ?? null);
   const trace = useFetch(datasetId === "sessions" && !card.chips?.length ? `/traces?session=${encodeURIComponent(item.id)}&per=400` : null);
   const chips = card.chips?.length ? card.chips : topTools(trace.data?.sessions?.[0]?.events);
@@ -2864,7 +3011,7 @@ function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, on
           size: "sm",
           variant: a.id === "open" ? "default" : "outline",
           "data-testid": `act-${a.id}`,
-          onClick: () => a.trace ? onTrace(a.trace) : onOpenSession(a.session),
+          onClick: () => a.same ? onSame?.(a.same) : a.trace ? onTrace(a.trace) : onOpenSession(a.session),
           children: a.label
         },
         a.id
@@ -2872,7 +3019,31 @@ function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, on
     ] })
   ] });
 }
+var FAIL = { error: "failed", refused: "refused" };
 function Timeline({ session, items, current, upTo, onPick, onClose, onOpenSession, sheet, colorOf, card }) {
+  const [open, setOpen] = useState(() => /* @__PURE__ */ new Set());
+  const rows = useMemo(() => timelineRows(items), [items]);
+  const list = useRef2(null);
+  const toggle = (gid) => setOpen((s) => {
+    const n = new Set(s);
+    n.has(gid) ? n.delete(gid) : n.add(gid);
+    return n;
+  });
+  useEffect2(() => {
+    if (upTo == null || upTo < 0) return;
+    list.current?.querySelector(`[data-at~="${Math.min(upTo, items.length - 1)}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [upTo, items.length, open]);
+  const row = (t, i, inGroup) => {
+    const e = t.row, bad = failed(e);
+    return /* @__PURE__ */ jsx2("li", { "data-at": i, style: { opacity: upTo != null && i > upTo ? 0.35 : 1 }, children: /* @__PURE__ */ jsxs("button", { className: "matlas-item", "aria-current": current === t.id, "data-kind": e.kind, "data-out": bad && e.kind === "result" ? e.out : void 0, onClick: () => onPick(t.id), style: { paddingLeft: inGroup ? 38 : e.kind === "user" ? 4 : e.kind === "assistant" ? 14 : 24 }, children: [
+      /* @__PURE__ */ jsxs("b", { children: [
+        /* @__PURE__ */ jsx2("i", { style: { background: colorOf(t) } }),
+        t.name,
+        bad ? /* @__PURE__ */ jsx2("em", { className: "matlas-out", "data-out": e.out, children: FAIL[e.out] }) : null
+      ] }),
+      /* @__PURE__ */ jsx2("span", { children: e.preview ?? e.args?.text ?? (e.args?.keys?.length ? `args: ${e.args.keys.join(", ")}` : e.chars != null ? `${e.chars} characters` : "") })
+    ] }) }, t.id);
+  };
   return /* @__PURE__ */ jsxs("aside", { className: "matlas-side", "data-testid": "timeline", ref: sheet, "aria-label": "Trace timeline", children: [
     /* @__PURE__ */ jsxs("header", { children: [
       /* @__PURE__ */ jsxs("div", { children: [
@@ -2911,16 +3082,44 @@ function Timeline({ session, items, current, upTo, onPick, onClose, onOpenSessio
         ] }),
         card.body ? /* @__PURE__ */ jsx2("pre", { className: "matlas-pre", "data-testid": "card-body", children: card.body }) : card.bodyOff ? /* @__PURE__ */ jsx2("p", { className: "matlas-note", "data-testid": "card-notext", children: "Text previews are off. Turn them on in Customize to read it here." }) : null
       ] }) : null,
-      /* @__PURE__ */ jsx2("ul", { className: "matlas-list", "data-testid": "timeline-rows", children: items.map((t, i) => {
-        const e = t.row;
-        return /* @__PURE__ */ jsx2("li", { style: { opacity: upTo != null && i > upTo ? 0.35 : 1 }, children: /* @__PURE__ */ jsxs("button", { className: "matlas-item", "aria-current": current === t.id, "data-kind": e.kind, onClick: () => onPick(t.id), style: { paddingLeft: e.kind === "user" ? 4 : e.kind === "assistant" ? 14 : 24 }, children: [
-          /* @__PURE__ */ jsxs("b", { children: [
-            /* @__PURE__ */ jsx2("i", { style: { background: colorOf(t) } }),
-            t.name,
-            e.out && e.out !== "ok" ? ` \xB7 ${e.out}` : ""
-          ] }),
-          /* @__PURE__ */ jsx2("span", { children: e.preview ?? e.args?.text ?? (e.args?.keys?.length ? `args: ${e.args.keys.join(", ")}` : e.chars != null ? `${e.chars} characters` : "") })
-        ] }) }, t.id);
+      /* @__PURE__ */ jsx2("ul", { className: "matlas-list", "data-testid": "timeline-rows", ref: list, children: rows.map((r) => {
+        if (!r.group) return row(r.t, r.i, false);
+        const g = r.group, isOpen = open.has(g.id), done = upTo == null ? g.n : g.results.filter((i) => i <= upTo).length, has = g.members.some((m) => m.t.id === current);
+        const names = g.names.slice(0, 3).join(", ") + (g.names.length > 3 ? ` +${g.names.length - 3}` : ""), head = g.members.find((m) => m.t.row.kind === "result").t.row;
+        return [
+          /* @__PURE__ */ jsx2("li", { "data-at": isOpen ? void 0 : g.members.map((m) => m.i).join(" "), style: { opacity: upTo != null && g.first > upTo ? 0.35 : 1 }, children: /* @__PURE__ */ jsxs(
+            "button",
+            {
+              className: "matlas-item matlas-group",
+              "data-testid": "timeline-group",
+              "data-out": g.out,
+              "data-n": g.n,
+              "aria-expanded": isOpen,
+              "aria-current": !isOpen && has,
+              title: isOpen ? "Fold these back into one row" : "Show each of these results",
+              onClick: () => toggle(g.id),
+              style: { paddingLeft: 24 },
+              children: [
+                /* @__PURE__ */ jsxs("b", { children: [
+                  /* @__PURE__ */ jsx2("u", { "aria-hidden": "true", children: isOpen ? "\u25BE" : "\u25B8" }),
+                  names,
+                  /* @__PURE__ */ jsxs("em", { className: "matlas-out", "data-out": g.out, children: [
+                    FAIL[g.out],
+                    " \xD7",
+                    done === g.n ? g.n : `${done} of ${g.n}`
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsxs("span", { children: [
+                  head.preview ?? `the same result ${g.n} times in a row`,
+                  " \xB7 ",
+                  isOpen ? "fold" : "show each"
+                ] }),
+                /* @__PURE__ */ jsx2("span", { className: "matlas-wall", "aria-hidden": "true", children: g.results.map((i, k) => /* @__PURE__ */ jsx2("i", { "data-on": k < done }, i)) })
+              ]
+            }
+          ) }, `g:${g.id}`),
+          ...isOpen ? g.members.map((m) => row(m.t, m.i, true)) : []
+        ];
       }) }),
       /* @__PURE__ */ jsx2("div", { className: "matlas-acts", children: /* @__PURE__ */ jsx2(Button, { size: "sm", "data-testid": "act-open", onClick: () => onOpenSession(session.id), children: "Open session" }) })
     ] })
@@ -2984,7 +3183,7 @@ var SECTIONS = [
         id: "previews",
         title: "Show short text previews",
         hint: "the first 240 characters of a message, tool arguments or result, on cards and trace timelines. Read from your local session store, shown only here, never sent anywhere.",
-        value: s.previews,
+        value: s.previews === true,
         onChange: (v) => set({ previews: v })
       }
     )
@@ -3084,14 +3283,15 @@ function Page() {
   const [peek, setPeek] = useState3(null);
   const [replay, setReplay] = useState3(null);
   const [live, setLive] = useState3(null);
-  const api = useRef2(null), root = useRef2(null), sheet = useRef2(null), seen = useRef2({}), sig = useRef2({});
+  const [same, setSame] = useState3(null);
+  const api = useRef3(null), root = useRef3(null), sheet = useRef3(null), seen = useRef3({}), sig = useRef3({});
   const path = pathFor(id, settings, id === "traces" && traceOf ? { session: traceOf } : {});
   const { data, error } = useData(setup || !settings.onboarded ? null : path, refreshMs(settings));
   const rings = settings.arrange[id].rings;
-  const built = useMemo(() => data ? buildView(id, data, settings) : null, [data, id, rings]);
+  const built = useMemo2(() => data ? buildView(id, data, settings) : null, [data, id, rings]);
   const lensId = built ? lensIdFor(built, settings, id, lensWant[id]) : "path";
-  const org = useMemo(() => built ? orgFor(built, lensId) : null, [built, lensId]);
-  const layout2 = useMemo(() => layoutOf(settings), [settings.density]);
+  const org = useMemo2(() => built ? orgFor(built, lensId) : null, [built, lensId]);
+  const layout2 = useMemo2(() => layoutOf(settings), [settings.density]);
   const reset = useCallback(() => {
     setGroups(/* @__PURE__ */ new Set());
     setPins(/* @__PURE__ */ new Set());
@@ -3099,6 +3299,7 @@ function Page() {
     setPicked(null);
     setReplay(null);
     setPeek(null);
+    setSame(null);
   }, []);
   const pickDataset = (next, session = null) => {
     setWant(next);
@@ -3110,7 +3311,7 @@ function Page() {
     setLensWant((w) => ({ ...w, [id]: l }));
     setGroups(/* @__PURE__ */ new Set());
   };
-  const since = useMemo(() => {
+  const since = useMemo2(() => {
     if (!built) return [];
     if (!(id in seen.current)) {
       seen.current[id] = recall(`seen:${id}`, 0);
@@ -3132,18 +3333,25 @@ function Page() {
     }, 6e3);
     return () => clearTimeout(t);
   }, [built]);
-  const line = useMemo(() => !built ? [] : id === "traces" && picked && built.byId.get(picked) ? built.bySession.get(built.byId.get(picked).sid) ?? [] : replayOrder(built), [built, id, replay ? null : picked]);
+  const line = useMemo2(() => !built ? [] : id === "traces" && picked && built.byId.get(picked) ? built.bySession.get(built.byId.get(picked).sid) ?? [] : replayOrder(built), [built, id, replay ? null : picked]);
   useEffect3(() => {
     if (!replay?.playing) return;
     const stepBy = Math.max(1, Math.ceil(line.length / 140)), ms = line.length < 80 ? 320 : 70;
     const t = setInterval(() => setReplay((r) => !r ? r : r.pos >= line.length ? { ...r, playing: false } : { ...r, pos: Math.min(line.length, r.pos + stepBy) }), ms);
     return () => clearInterval(t);
   }, [replay?.playing, line]);
-  const lit = useMemo(() => built && org ? litFor(built, org, { groups, pins, since: sinceOn ? since : null, replay: replay ? line.slice(0, replay.pos).map((t) => t.id) : null }) : null, [built, org, groups, pins, sinceOn, since, replay, line]);
-  const chips = useMemo(() => built && org ? legend(built, org) : [], [built, org]);
   const item = built && picked ? built.byId.get(picked) ?? null : null;
-  const names = useMemo(() => new Map((built?.items ?? []).map((t) => [t.id, t.name])), [built]);
-  const kindOrg = useMemo(() => built && id === "traces" ? orgFor(built, rings === "kind" ? "path" : "kind") : null, [built, id, rings]);
+  const reading = id === "traces" && item ? item.sid : null;
+  const lit = useMemo2(() => built && org ? litFor(built, org, {
+    groups,
+    pins,
+    since: sinceOn ? since : null,
+    replay: replay ? line.slice(0, replay.pos).map((t) => t.id) : null,
+    only: reading ? (built.bySession.get(reading) ?? []).map((t) => t.id) : id === "sessions" ? same : null
+  }) : null, [built, org, groups, pins, sinceOn, since, replay, line, reading, same, id]);
+  const chips = useMemo2(() => built && org ? legend(built, org) : [], [built, org]);
+  const names = useMemo2(() => new Map((built?.items ?? []).map((t) => [t.id, t.name])), [built]);
+  const kindOrg = useMemo2(() => built && id === "traces" ? orgFor(built, rings === "kind" ? "path" : "kind") : null, [built, id, rings]);
   useEffect3(() => {
     const A = api.current;
     if (!A || !built) return;
@@ -3151,7 +3359,13 @@ function Page() {
     if (item && !A.inView(item.id, 40)) A.focus(item.id, 500);
   }, [item, built]);
   useEffect3(() => {
-    if (root.current) root.current.__atlas = api;
+    if (root.current) {
+      root.current.__atlas = api;
+      root.current.__traces = (ids, sort) => {
+        if (sort) setLensWant((w) => ({ ...w, traces: sort }));
+        pickDataset("traces", [].concat(ids).join(","));
+      };
+    }
   });
   const onTap = useCallback((n) => {
     if (n?.level === 4) setPicked(n.id);
@@ -3208,7 +3422,7 @@ function Page() {
     body = /* @__PURE__ */ jsxs3(Fragment3, { children: [
       /* @__PURE__ */ jsxs3("div", { className: "matlas-bar", children: [
         /* @__PURE__ */ jsx4("div", { className: "matlas-scroll", "data-testid": "datasets", children: /* @__PURE__ */ jsx4(SegmentedControl2, { sizing: "content", value: id, onChange: (v) => pickDataset(v), options: shown.map((d) => ({ id: d.id, label: d.name })) }) }),
-        /* @__PURE__ */ jsx4("span", { className: "matlas-count", "data-testid": "count", children: built ? litN === total ? `${total} ${built.adapter.noun[total === 1 ? 0 : 1]}` : `${litN} of ${total}` : "" }),
+        /* @__PURE__ */ jsx4("span", { className: "matlas-count", "data-testid": "count", children: built ? litN === total ? built.adapter.count?.(built.items) ?? `${total} ${built.adapter.noun[total === 1 ? 0 : 1]}` : `${litN} of ${total}` : "" }),
         /* @__PURE__ */ jsx4("span", { className: "grow" }),
         built && total ? /* @__PURE__ */ jsx4(Button3, { variant: replay ? "secondary" : "outline", size: "sm", "data-testid": "replay", onClick: () => setReplay(replay ? null : { pos: 0, playing: true }), children: replay ? "Stop" : REPLAY[id] }) : null,
         /* @__PURE__ */ jsx4(Button3, { variant: "outline", size: "sm", "data-testid": "customize", onClick: openSetup, children: "Customize" })
@@ -3231,14 +3445,19 @@ function Page() {
           since.length,
           " new since you last looked"
         ] }) : null,
-        groups.size || pins.size || sinceOn ? /* @__PURE__ */ jsx4("button", { className: "matlas-chip", "data-testid": "clear", onClick: () => {
+        same && id === "sessions" ? /* @__PURE__ */ jsxs3("button", { className: "matlas-chip", "aria-pressed": "true", "data-testid": "same", title: "Sessions with the same title", onClick: () => setSame(null), children: [
+          same.length,
+          " runs of one task"
+        ] }) : null,
+        groups.size || pins.size || sinceOn || same && id === "sessions" ? /* @__PURE__ */ jsx4("button", { className: "matlas-chip", "data-testid": "clear", onClick: () => {
           setGroups(/* @__PURE__ */ new Set());
           setPins(/* @__PURE__ */ new Set());
           setSinceOn(false);
+          setSame(null);
         }, children: "Clear" }) : null
       ] }) : null,
       /* @__PURE__ */ jsxs3("div", { className: "matlas-body", children: [
-        /* @__PURE__ */ jsx4(AtlasMap, { built, org, mode, layout: layout2, pulse: settings.pulse, lit, apiRef: api, onTap, onHold, sheet }),
+        /* @__PURE__ */ jsx4(AtlasMap, { built, org, mode, layout: layout2, pulse: settings.pulse, lit, keep: reading && org ? org.byId[org.of(item)]?.name ?? null : null, apiRef: api, onTap, onHold, sheet }),
         !built ? /* @__PURE__ */ jsx4("div", { className: "matlas-over", "data-testid": error ? "error" : "loading", children: /* @__PURE__ */ jsx4("div", { style: { textAlign: "center", maxWidth: 420, padding: 16 }, children: error ? /* @__PURE__ */ jsxs3(Fragment3, { children: [
           /* @__PURE__ */ jsx4("div", { className: "matlas-title", children: "The map's data could not be read" }),
           /* @__PURE__ */ jsxs3("p", { className: "matlas-note", children: [
@@ -3278,7 +3497,7 @@ function Page() {
             },
             card: built.card(item)
           }
-        ) : item ? /* @__PURE__ */ jsx4(Card, { card: built.card(item), item, datasetId: id, names, sheet, onClose: () => setPicked(null), onPick: setPicked, onOpenSession: openSession, onTrace: showTrace }) : null
+        ) : item ? /* @__PURE__ */ jsx4(Card, { card: built.card(item), item, datasetId: id, names, sheet, onClose: () => setPicked(null), onPick: setPicked, onOpenSession: openSession, onTrace: showTrace, onSame: setSame }) : null
       ] }),
       /* @__PURE__ */ jsxs3("div", { className: "matlas-foot", "data-testid": "foot", children: [
         /* @__PURE__ */ jsx4("span", { className: "grow", children: live ? /* @__PURE__ */ jsxs3("span", { className: "matlas-live", "data-testid": "live", children: [
@@ -3290,7 +3509,7 @@ function Page() {
           id === "skills" ? null : DATASETS.find((d) => d.id === id) && (settings.window === "all" ? "all time" : `last ${settings.window} days`),
           id === "tools" && built.scanned ? `${built.scanned} sessions read` : null,
           built.truncated ? "newest part shown" : null,
-          id !== "skills" && id !== "sessions" ? settings.previews ? "text previews on" : "text previews off" : null,
+          id !== "skills" && id !== "sessions" ? settings.previews === true ? "text previews on" : settings.previews === "results" && id === "traces" ? "tool result previews only" : settings.previews === "failures" && id === "traces" ? "failed tool results shown, other text off" : "text previews off" : null,
           "hold a dot to read it"
         ].filter(Boolean).join(" \xB7 ") : "" }),
         /* @__PURE__ */ jsx4("span", { children: built && data ? `read ${fmtTime(Date.now() / 1e3)}` : "" })
