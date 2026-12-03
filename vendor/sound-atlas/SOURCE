@@ -1,9 +1,0 @@
-2f0bf5c41ef1d9ccea021069ed389f0e05acd7b8
-
-Local changes (host options default to the old behaviour; the rest are bug guards):
-- options: stroke, famLabelS, declutter, node
-- glow re-resolves its hub each frame (setTracks replaces nodes)
-- screenOf falls back to x/y for a node refiled since the last frame (no vx yet)
-- declutter: a ring-1 name that would fall under the chrome flips to the hub's inner side, clamped into the free region
-
-- gestures.js: vendored verbatim from the same commit (haptic, pressRing, HOLD, SLOP, FORCE)
