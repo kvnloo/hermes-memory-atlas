@@ -21,7 +21,7 @@ export function unloadFonts() { for (const f of loaded?.faces ?? []) { try { doc
 export const CSS = `
 .matlas{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;color:var(--ui-text-primary);font-size:13px;line-height:1.35;overflow:hidden}
 .matlas *{box-sizing:border-box}
-.matlas button{font:inherit;color:inherit}
+:where(.matlas button){font:inherit;color:inherit}
 .matlas-bar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--ui-stroke-tertiary);flex-wrap:wrap}
 .matlas-bar .grow{flex:1 1 0;min-width:0}
 .matlas-scroll{overflow-x:auto;max-width:100%;scrollbar-width:none}
