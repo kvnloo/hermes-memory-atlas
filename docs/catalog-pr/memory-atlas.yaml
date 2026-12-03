@@ -1,9 +1,33 @@
 name: memory-atlas
-repo: https://github.com/kvnloo/hermes-memory-atlas
-sha: 178b7ab582559109efcd7d912f37159dcaabfc8b   # re-pin after the LICENSE commit
-description: "A second view of what your agent has learned: the same skills-and-memories graph as the desktop star map, drawn as a zoomable radial map (area, name family, origin, then each skill or memory, oldest to newest outward). Opens as a popup from a title-bar button or the command palette; tap a dot for its SKILL.md or memory text and its links. Dark by default. Disclosure — reads only what the star map reads, through two backend routes that call Hermes's own /api/learning/graph and /api/learning/node handlers for the active profile; writes nothing except its light/dark choice in the desktop's localStorage; no network calls, no secrets, no agent tools or hooks."
-maintainer: kvnloo
-category: memory
 title: Memory Atlas
-version: "0.1.0"
-screenshots: []   # add raw.githubusercontent.com links at the pinned sha once the repo is public
+repo: https://github.com/kvnloo/hermes-memory-atlas
+sha: "0000000000000000000000000000000000000000"   # PLACEHOLDER: pin the published v0.2.0 commit before opening the PR
+description: >-
+  Skills and memories, sessions, tool calls and event traces on one zoomable radial map in the
+  desktop app. A short setup flow on first open decides which data sets show, how each is arranged
+  (ring order, opening sort, what colour means), how far back to read, and motion and theme;
+  Customize brings it back. Adds a sidebar page, two palette commands and a Settings page; a
+  read-only backend (dashboard/plugin_api.py) serves it. Disclosure: reads the active profile's
+  session store (state.db, opened read-only) for session metadata, tool names and counts and the
+  order of events, plus skills (SKILL.md) and memory files, only while the page is open. Message
+  and tool-argument text is not requested unless the user turns previews on in setup, and then
+  only as short truncated previews; session titles and skill and memory text are always shown.
+  Writes nothing to the Hermes home; setup choices are kept in the plugin's desktop storage. No
+  network calls, no telemetry, no secrets or config read, no agent tools, hooks or middleware.
+  Tool-call failure rates are inferred from result text and labelled as estimates. One private
+  core import behind a feature check (agent.learning_graph.build_learning_graph, to match the star
+  map), with a file-scan fallback. GPL-3.0-only; bundles the atlas-engine renderer and four OFL
+  fonts.
+maintainer: kvnloo
+tier: community
+category: desktop
+requires_hermes: ">=0.23.0"
+docs_url: https://github.com/kvnloo/hermes-memory-atlas#readme
+version: "0.2.0"
+screenshots: []   # add up to 6 raw.githubusercontent.com links at the pinned sha (docs/media/*.png)
+platforms: []
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []
