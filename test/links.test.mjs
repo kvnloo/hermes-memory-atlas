@@ -1,6 +1,6 @@
 // Recorded connections on the engine's typed graph: edges with evidence, descriptors through the adapter contract,
 // lenses, and route / say. Runs over the public-safe demo home (test/fixtures/demo-*.json, scripts/make_demo_fixtures.py):
-// 347 sessions, 11 parent links among 124 subagent sessions, skill_view calls with redacted names, BLOCKED guard results.
+// 341 sessions (gui and personal-email sessions dropped), 9 parent links among 122 subagent sessions, skill_view calls with redacted names, BLOCKED guard results.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -19,10 +19,10 @@ const count = (type) => LINKS.edges.filter((e) => e.type === type).length;
 test("every edge is evidenced and tiered, and the demo counts are the recorded ones", () => {
   assert.ok(LINKS.edges.length > 400);
   for (const e of LINKS.edges) { assert.ok(e.evidence && e.src, `${e.type} has evidence`); assert.ok(["Recorded", "Declared", "Order"].includes(e.tier)); assert.ok(KINDS[e.type], `${e.type} is a known kind`); }
-  assert.equal(count("spawned_by"), 11);
-  assert.equal(new Set(LINKS.edges.filter((e) => e.type === "spawned_by").map((e) => e.to)).size, 9);
+  assert.equal(count("spawned_by"), 9);
+  assert.equal(new Set(LINKS.edges.filter((e) => e.type === "spawned_by").map((e) => e.to)).size, 8);
   assert.equal(LINKS.edges.filter((e) => e.type === "loaded").reduce((n, e) => n + e.n, 0), LINKS.coverage.skill_calls);
-  assert.equal(LINKS.coverage.skill_calls, 1006);
+  assert.equal(LINKS.coverage.skill_calls, 991);
   assert.equal(count("declares"), 56);
   assert.equal(LINKS.coverage.missing_targets, 9);
   assert.equal(count("refused_by"), LINKS.coverage.blocked);
@@ -120,8 +120,8 @@ test("lenses: Lineage and Trouble organise every dot, and the legend adds up", (
     assert.equal(total, b.items.length, lens);
   }
   const lin = Object.fromEntries(legend(b, orgFor(b, "lineage")).map((g) => [g.id, g.n]));
-  assert.equal(lin.child, 11);
-  assert.equal(lin.spawned, 9);
+  assert.equal(lin.child, 9);
+  assert.equal(lin.spawned, 8);
   assert.equal(lin.child + lin.spawned + lin.orphan + lin.top, b.items.length);
   assert.equal(lin.orphan + lin.child, SESSIONS.sessions.filter((s) => s.source === "subagent").length, "113 subagent sessions have no recorded parent: named, not hidden");
   const tr = Object.fromEntries(legend(b, orgFor(b, "trouble")).map((g) => [g.id, g.n]));
