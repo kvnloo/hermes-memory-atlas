@@ -3,7 +3,7 @@
 ## What does this PR do?
 
 Adds `plugin-catalog/memory-atlas.yaml`, listing [kvnloo/hermes-memory-atlas](https://github.com/kvnloo/hermes-memory-atlas)
-at `<sha>` (v0.2.0).
+at `65db3ab0b0d4` (v0.2.0).
 
 Memory Atlas is a desktop plugin that draws four kinds of agent data on one zoomable radial map: skills and
 memories (the star map's learning graph), stored sessions, tool calls, and per-session event traces. A setup flow on
@@ -18,7 +18,7 @@ It lives outside core because it is one opinionated view among many possible one
 | | |
 |---|---|
 | Desktop | `ROUTES_AREA` page at `/memory-atlas`, a `SIDEBAR_NAV_AREA` row, two `PALETTE_AREA` commands (Open Memory Atlas; Memory Atlas: Customize), a plugin settings page. Controls are the SDK's `Button`, `SegmentedControl` and `Switch`; colours are the host theme variables. The bundle imports only `@hermes/plugin-sdk`, `react`, `react/jsx-runtime`. |
-| Backend | `dashboard/plugin_api.py`: six bounded GET routes under `/api/plugins/memory-atlas/` (`status`, `graph`, `node`, `sessions`, `tools`, `traces`). The session store is opened with SQLite `mode=ro`. |
+| Backend | `dashboard/plugin_api.py`: seven bounded GET routes under `/api/plugins/memory-atlas/` (`status`, `graph`, `node`, `sessions`, `tools`, `traces`, `links`). The session store is opened with SQLite `mode=ro`. |
 | Agent | none: no tools, hooks, middleware or commands. |
 
 **Disclosure (rule 13)**
@@ -77,16 +77,16 @@ No core files change.
    open a card, and run **Customize → Reset**.
 4. With previews left off, open a trace: rows show lengths and argument names, never text.
 
-Checks run on the plugin at the pinned commit (macOS 27, Node 26, Hermes main @ `6bbc299e52dc`):
+Checks run on the plugin at the pinned commit (macOS 27, Node 26, Hermes main @ `6bbc299e52dc`; pin `65db3ab0b0d4`):
 
 - `hermes plugins validate <plugin dir> --install-deps` → **Validation passed.** Warnings, verbatim:
   - `no __init__.py — capability probe skipped (manifest-only plugin)`
-  - `private core imports (catalog rule 9: public surfaces only; these can break on any release): dashboard/plugin_api.py:289 agent.learning_graph.build_learning_graph. Use ctx.* / documented plugin APIs, or open an issue for the seam you need.`
-- `npm test` (adapters for all four data sets, setup choices → backend query and map, bundle guard) → 25 of 25
+  - `private core imports (catalog rule 9: public surfaces only; these can break on any release): dashboard/plugin_api.py:623 agent.learning_graph.build_learning_graph. Use ctx.* / documented plugin APIs, or open an issue for the seam you need.`
+- `npm test` (adapters for all four data sets, setup choices → backend query and map, bundle guard) → 41 of 41
 - `npm run test:browser` (headless Chromium at 1440 px and 390 px; real plugin code and real backend over a
-  synthetic seeded home; SDK stand-in) → 20 of 20, zero console errors
+  synthetic seeded home; SDK stand-in) → 25 of 25, zero console errors
 - `python test/backend/test_plugin_api.py` (routes, bounds, privacy default, store unchanged after every route; the
-  store is created through the public `hermes_state.SessionDB`) → 12 of 12
+  store is created through the public `hermes_state.SessionDB`) → 17 of 17
 - `scripts/validate_plugin_catalog.py` on the entry with the commit pinned → `OK: 1 file(s) valid`
 - Not run: the plugin inside the real Electron app. The browser checks use a stand-in for the desktop SDK.
 
@@ -113,10 +113,14 @@ Checks run on the plugin at the pinned commit (macOS 27, Node 26, Hermes main @ 
 
 ## Screenshots / Logs
 
-<!-- add raw.githubusercontent.com links at the pinned sha -->
+| Skills & memories | Setup | Sessions by size |
+|---|---|---|
+| ![](https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/skills.png) | ![](https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/onboarding-2-arrange.png) | ![](https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/sessions-size.png) |
 
-| Skills & memories | Setup | Sessions by size | A session's trace |
-|---|---|---|---|
-| `docs/media/skills.png` | `docs/media/onboarding-2-arrange.png` | `docs/media/sessions-size.png` | `docs/media/traces-timeline.png` |
+| A session's trace | Tool calls | Setup: privacy |
+|---|---|---|
+| ![](https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/traces-timeline.png) | ![](https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/tools.png) | ![](https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/onboarding-4-privacy.png) |
 
-Prepared with an AI agent and reviewed by the repository owner.
+Live demo (static build over a sample agent home): https://kvnloo.github.io/hermes-memory-atlas/
+
+Prepared with an AI agent (Hermes, Claude) on behalf of the repository owner.

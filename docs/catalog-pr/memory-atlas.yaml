@@ -1,7 +1,7 @@
 name: memory-atlas
 title: Memory Atlas
 repo: https://github.com/kvnloo/hermes-memory-atlas
-sha: "0000000000000000000000000000000000000000"   # PLACEHOLDER: pin the published v0.2.0 commit before opening the PR
+sha: "65db3ab0b0d419bf1b67fa655f27304770d30da8"
 description: >-
   Skills and memories, sessions, tool calls and event traces on one zoomable radial map in the
   desktop app. A short setup flow on first open decides which data sets show, how each is arranged
@@ -24,7 +24,13 @@ category: desktop
 requires_hermes: ">=0.23.0"
 docs_url: https://github.com/kvnloo/hermes-memory-atlas#readme
 version: "0.2.0"
-screenshots: []   # add up to 6 raw.githubusercontent.com links at the pinned sha (docs/media/*.png)
+screenshots:
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/skills.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/onboarding-2-arrange.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/sessions-size.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/traces-timeline.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/tools.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/onboarding-4-privacy.png
 platforms: []
 capabilities:
   provides_tools: []
