@@ -22,11 +22,30 @@ export function keyFor(path, previews = null) {
   return r;
 }
 
-export async function staticRest(path) {
-  if (!index) { const r = await fetch(base + "index.json"); if (!r.ok) throw new Error(`${r.status} index`); index = await r.json(); }
+// A response's JSON, read in pieces so the loading bar can show bytes. `size` is the payload's real length when the
+// caller knows it; otherwise Content-Length is used, but only for an uncompressed response (for a compressed one it
+// counts the compressed bytes and the reader yields the expanded ones). 0 means unknown: the bar shimmers instead.
+export async function readJson(r, onProgress, size = 0) {
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  if (!onProgress || !r.body?.getReader) return r.json();
+  const total = size || Number(r.headers.get("x-body-bytes")) || (r.headers.get("content-encoding") ? 0 : Number(r.headers.get("content-length")) || 0);
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let got = 0, text = "";
+  onProgress(0, total);
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    got += value.byteLength; text += dec.decode(value, { stream: true });
+    onProgress(got, total);
+  }
+  return JSON.parse(text + dec.decode());
+}
+
+let indexing = null;
+export async function staticRest(path, onProgress) {
+  // one request for the index, shared by everything that asks while it is on its way
+  if (!index) index = await (indexing ??= fetch(base + "index.json").then((r) => { if (!r.ok) throw new Error(`${r.status} index`); return r.json(); }).finally(() => { indexing = null; }));
   const file = index[keyFor(path)] ?? index[keyFor(path, "0")];
   if (!file) throw new Error("404 Not Found");
-  const r = await fetch(base + file);
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-  return r.json();
+  return readJson(await fetch(base + file), onProgress, index["#bytes"]?.[file] ?? 0);
 }

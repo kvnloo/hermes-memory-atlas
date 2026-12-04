@@ -101,6 +101,31 @@ button.matlas-tag:hover{background:var(--ui-control-hover-background)}
 .matlas-opt.col>div:first-child{flex:none}
 .matlas-nav{display:flex;gap:8px;align-items:center;margin-top:20px;flex-wrap:wrap}
 .matlas-nav .grow{flex:1}
+.matlas-prog{position:relative;height:4px;border-radius:2px;background:var(--ui-stroke-secondary);overflow:hidden}
+.matlas-prog i{position:absolute;left:0;top:0;bottom:0;background:var(--ui-accent);border-radius:2px;transition:width .18s ease-out}
+.matlas-prog[data-shimmer="1"]::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:40%;background:linear-gradient(90deg,transparent,var(--ui-accent),transparent);opacity:.6;animation:matlas-slide 1.1s linear infinite}
+.matlas-load{width:min(440px,92%);background:var(--ui-bg-elevated);border:1px solid var(--ui-stroke-secondary);border-radius:12px;padding:14px 16px;text-align:left}
+.matlas-load-head{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
+.matlas-load-head b{font-size:14px;font-weight:600}
+.matlas-load-head span{margin-left:auto;color:var(--ui-text-tertiary);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.matlas-stages{list-style:none;margin:10px 0 0;padding:0}
+.matlas-stages li{display:flex;align-items:center;gap:8px;padding:3px 0;color:var(--ui-text-tertiary)}
+.matlas-stages li i{width:8px;height:8px;border-radius:50%;flex:none;border:1px solid var(--ui-stroke-secondary)}
+.matlas-stages li b{font-weight:500;flex:none}
+.matlas-stages li span{margin-left:auto;min-width:0;font-size:12px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.matlas-stages li[data-state="done"] b,.matlas-stages li[data-state="loading"] b{color:var(--ui-text-primary)}
+.matlas-stages li[data-state="done"] i{background:var(--ui-green);border-color:var(--ui-green)}
+.matlas-stages li[data-state="loading"] i{background:var(--ui-accent);border-color:var(--ui-accent);animation:matlas-pulse 1s ease-in-out infinite}
+.matlas-stages li[data-state="error"] i{background:var(--ui-red);border-color:var(--ui-red)}
+.matlas-stages li[data-state="error"] span{color:var(--ui-red)}
+.matlas-strip{position:absolute;left:12px;top:10px;z-index:2;display:flex;flex-direction:column;gap:6px;min-width:220px;max-width:calc(100% - 24px);background:var(--ui-bg-elevated);border:1px solid var(--ui-stroke-secondary);border-radius:8px;padding:7px 10px;color:var(--ui-text-secondary);font-size:12px;font-variant-numeric:tabular-nums;pointer-events:none}
+.matlas-skel{display:block;height:10px;border-radius:5px;margin:0 0 8px;background:linear-gradient(90deg,var(--ui-bg-tertiary),var(--ui-stroke-secondary),var(--ui-bg-tertiary));background-size:200% 100%;animation:matlas-skel 1.3s linear infinite}
+.matlas-skel-row{display:flex;flex-wrap:wrap;gap:4px}
+.matlas-skel-row .matlas-skel{height:18px;margin:0}
+@keyframes matlas-slide{to{left:100%}}
+@keyframes matlas-pulse{50%{opacity:.35}}
+@keyframes matlas-skel{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.matlas-prog[data-shimmer="1"]::after,.matlas-stages li i,.matlas-skel{animation:none}.matlas-prog i{transition:none}}
 @media (max-width:640px){
   .matlas-body{flex-direction:column}
   .matlas-side{position:absolute;left:0;right:0;bottom:0;width:auto;max-width:none;max-height:56%;border-left:0;border-top:1px solid var(--ui-stroke-secondary);z-index:3}

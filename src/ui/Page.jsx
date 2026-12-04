@@ -3,8 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, SegmentedControl, host, useTheme } from "@hermes/plugin-sdk";
 import { DATASETS, shownDatasets, pathFor, modeOf, layoutOf, refreshMs } from "../settings.js";
 import { buildView, lensIdFor, orgFor, sorts, legend, sinceOf, replayOrder, litFor, signature, changed } from "../model.js";
-import { fmtDate, fmtTime } from "../datasets/common.js";
-import { useStore, saveSettings, resetSettings, openSetup, closeSetup, recall, remember, rest } from "../store.js";
+import { fmtDate, fmtTime, fmtN } from "../datasets/common.js";
+import { useStore, saveSettings, resetSettings, openSetup, closeSetup, recall, remember } from "../store.js";
+import { useData, useStages, load } from "../data.js";
+import { LoadPanel, LoadStrip, Reading } from "./Loader.jsx";
 import { CSS } from "./css.js";
 import { AtlasMap } from "./Map.jsx";
 import { Card, Timeline } from "./Card.jsx";
@@ -12,19 +14,15 @@ import { Setup } from "./Setup.jsx";
 
 const REPLAY = { skills: "Watch it learn", sessions: "Replay", tools: "Replay", traces: "Replay" };
 
-// The data set's payload from the plugin backend; reloads on the refresh interval without blanking the map.
-function useData(path, every) {
-  const [st, set] = useState({ path: null, data: null, error: null, at: 0 });
-  useEffect(() => {
-    if (!path) return;
-    let on = true, timer = 0;
-    const load = () => rest(path).then((data) => on && set({ path, data, error: null, at: Date.now() }), (e) => on && set((s) => (s.path === path && s.data ? s : { path, data: null, error: String(e?.message ?? e), at: Date.now() })));
-    load();
-    if (every > 0) timer = setInterval(() => { if (!globalThis.document?.hidden) load(); }, every);
-    return () => { on = false; clearInterval(timer); };
-  }, [path, every]);
-  return st.path === path ? st : { path, data: null, error: null, at: 0 };
-}
+// What each step of the first load brought, for its line in the loading bar.
+const plural = (n, one, many) => `${fmtN(n)} ${n === 1 ? one : many}`;
+const BROUGHT = {
+  status: (d) => (d?.hasStore ? plural(d.sessions ?? 0, "session", "sessions") + " stored" : "no session store"),
+  skills: (d) => plural(d?.nodes?.length ?? 0, "skill or memory", "skills and memories"),
+  sessions: (d) => plural(d?.sessions?.length ?? 0, "session", "sessions"),
+  tools: (d) => plural(d?.tools?.length ?? 0, "tool", "tools"),
+  traces: (d) => plural(d?.events ?? 0, "event", "events"),
+};
 
 export function Page() {
   const { settings, setup } = useStore();
@@ -46,7 +44,17 @@ export function Page() {
   const api = useRef(null), root = useRef(null), sheet = useRef(null), seen = useRef({}), sig = useRef({});
 
   const path = pathFor(id, settings, id === "traces" && traceOf ? { session: traceOf } : {});
-  const { data, error } = useData(setup || !settings.onboarded ? null : path, refreshMs(settings));
+  const on = !setup && settings.onboarded;
+  const { data, error, got, total: bytes } = useData(on ? path : null, refreshMs(settings));
+  // the first load, step by step: the backend, the data set on screen, then the other data sets behind it
+  const [again, setAgain] = useState(0);
+  const stages = useMemo(() => [{ id: "status", label: "Connect", path: "/status", count: BROUGHT.status },
+    ...shown.map((d) => ({ id: d.id, label: d.name, path: pathFor(d.id, settings), count: BROUGHT[d.id] }))], [settings]);
+  const boot = useStages(stages, on, id, again);
+  const [held, setHeld] = useState(false);              // the finished bar stays a moment, so its result can be read
+  useEffect(() => { if (boot.busy) { setHeld(true); return; } const t = setTimeout(() => setHeld(false), 1400); return () => clearTimeout(t); }, [boot.busy]);
+  const loading = on && (boot.busy || held);
+  const retry = () => { load(path, { force: true }).catch(() => {}); setAgain((n) => n + 1); };
   const rings = settings.arrange[id].rings;
   const built = useMemo(() => (data ? buildView(id, data, settings) : null), [data, id, rings]);
   const lensId = built ? lensIdFor(built, settings, id, lensWant[id]) : "path";
@@ -140,10 +148,13 @@ export function Page() {
       </div> : null}
       <div className="matlas-body">
         <AtlasMap built={built} org={org} mode={mode} layout={layout} pulse={settings.pulse} lit={lit} keep={reading && org ? org.byId[org.of(item)]?.name ?? null : null} apiRef={api} onTap={onTap} onHold={onHold} sheet={sheet} />
-        {!built ? <div className="matlas-over" data-testid={error ? "error" : "loading"}><div style={{ textAlign: "center", maxWidth: 420, padding: 16 }}>
-          {error ? <><div className="matlas-title">The map's data could not be read</div><p className="matlas-note">Memory Atlas reads through its own local backend. Enable it with <code>hermes plugins enable memory-atlas</code>, then restart Hermes.</p><p className="matlas-note">{error}</p></> : <p className="matlas-note">Reading…</p>}</div></div>
+        {!built ? (error ? <div className="matlas-over" data-testid="error"><div style={{ textAlign: "center", maxWidth: 420, padding: 16 }}>
+            <div className="matlas-title">The map's data could not be read</div><p className="matlas-note">Memory Atlas reads through its own local backend. Enable it with <code>hermes plugins enable memory-atlas</code>, then restart Hermes.</p><p className="matlas-note" data-testid="error-text">{error}</p>
+            <div className="matlas-acts" style={{ justifyContent: "center" }}><Button size="sm" variant="outline" data-testid="retry" onClick={retry}>Try again</Button></div></div></div>
+          : <div className="matlas-over" data-testid="loading">{loading ? <LoadPanel boot={boot} onRetry={retry} /> : <Reading got={got} total={bytes} />}</div>)
           : !total ? <div className="matlas-over" data-testid="empty"><div style={{ textAlign: "center", maxWidth: 420, padding: 16 }}><div className="matlas-title">Nothing here yet</div>
             <p className="matlas-note">{id === "skills" ? "This profile has no skills or memories yet." : "No sessions in this time window. Widen it in Customize."}</p></div></div> : null}
+        {built && loading ? <LoadStrip boot={boot} /> : null}
         {replay ? <div className="matlas-play" data-testid="player" style={item || session ? { right: "auto", width: "min(60%, 520px)" } : null}>
           <Button variant="ghost" size="sm" data-testid="play" onClick={() => setReplay((r) => ({ pos: r.pos >= line.length ? 0 : r.pos, playing: !r.playing }))}>{replay.playing ? "Pause" : "Play"}</Button>
           <input type="range" min={0} max={line.length} value={replay.pos} aria-label="Replay position" onChange={(e) => setReplay({ pos: Number(e.target.value), playing: false })} />
@@ -163,7 +174,7 @@ export function Page() {
     </>;
   }
   return <div className="matlas" ref={root} data-testid="memory-atlas" data-dataset={id} data-lens={lensId} data-rings={rings} data-mode={mode} data-density={settings.density}
-    data-count={total} data-lit={litN} data-groups={chips.length} data-path={path} data-pulse={settings.pulse ? "on" : "off"} data-ready={built ? "1" : "0"}>
+    data-count={total} data-lit={litN} data-groups={chips.length} data-path={path} data-pulse={settings.pulse ? "on" : "off"} data-ready={built ? "1" : "0"} data-loaded={`${boot.done}/${boot.total}`}>
     <style>{CSS}</style>{body}
   </div>;
 }

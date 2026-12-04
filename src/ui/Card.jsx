@@ -1,27 +1,17 @@
 // The side panel: the card of the picked dot, and for traces the picked session's timeline.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@hermes/plugin-sdk";
-import { rest } from "../store.js";
+import { useData } from "../data.js";
+import { Skeleton } from "./Loader.jsx";
 import { topTools, timelineRows, failed } from "../model.js";
 import { fmtTime } from "../datasets/common.js";
-
-// One GET to the plugin's backend, kept while the path stays the same.
-export function useFetch(path) {
-  const [st, set] = useState({ path: null, data: null, error: null });
-  useEffect(() => {
-    if (!path) return;
-    let on = true;
-    rest(path).then((data) => on && set({ path, data, error: null }), (e) => on && set({ path, data: null, error: String(e?.message ?? e) }));
-    return () => { on = false; };
-  }, [path]);
-  return st.path === path ? st : { path, data: null, error: null, loading: !!path };
-}
 
 const TONE = { error: "var(--ui-red)", refused: "var(--ui-yellow)", ok: "var(--ui-green)" };
 
 export function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, onSame, sheet }) {
-  const text = useFetch(card.text?.path ?? null);
-  const trace = useFetch(datasetId === "sessions" && !(card.chips?.length) ? `/traces?session=${encodeURIComponent(item.id)}&per=400` : null);
+  // both come through the page's cache (src/data.js): a card opened twice reads once
+  const text = useData(card.text?.path ?? null);
+  const trace = useData(datasetId === "sessions" && !(card.chips?.length) ? `/traces?session=${encodeURIComponent(item.id)}&per=400` : null);
   const chips = card.chips?.length ? card.chips : topTools(trace.data?.sessions?.[0]?.events);
   const links = (card.links ?? []).filter((id) => names.has(id)).slice(0, 14);
   return <aside className="matlas-side" data-testid="card" ref={sheet} aria-label="Details">
@@ -32,7 +22,8 @@ export function Card({ card, item, datasetId, names, onClose, onPick, onOpenSess
       {card.note ? <p className="matlas-note">{card.note}</p> : null}
       {card.body ? <pre className="matlas-pre" data-testid="card-body">{card.body}</pre> : card.bodyOff ? <p className="matlas-note" data-testid="card-notext">Text previews are off. Turn them on in Customize to read it here.</p> : null}
       {card.text ? (text.data ? <pre className="matlas-pre" data-testid="card-text">{text.data.content}{text.data.truncated ? "\n…" : ""}</pre>
-        : <p className="matlas-note">{text.error ? "The text could not be read." : "Reading…"}</p>) : null}
+        : text.error ? <p className="matlas-note">The text could not be read.</p> : <Skeleton lines={6} />) : null}
+      {!chips.length && trace.loading ? <><div className="matlas-h">{card.chipsLabel ?? "Top tools"}</div><Skeleton lines={4} chips /></> : null}
       {chips.length ? <><div className="matlas-h">{card.chipsLabel ?? "Top tools"}</div><div className="matlas-tags" data-testid="card-chips">{chips.map((c) => <span key={c} className="matlas-tag">{c}</span>)}</div></> : null}
       {card.rows?.length ? <><div className="matlas-h">{card.rowsLabel}</div><ul className="matlas-list" data-testid="card-rows">{card.rows.map((r, i) => <li key={i}>
         <button className="matlas-item" onClick={() => onTrace(r.trace)} title="Show this session's trace"><b>{r.tone ? <i style={{ background: TONE[r.tone] ?? "var(--ui-text-quaternary)" }} /> : null}{r.title}</b><span>{r.sub}</span></button></li>)}</ul></> : null}

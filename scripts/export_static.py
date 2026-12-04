@@ -85,6 +85,8 @@ def main() -> None:
             except Exception as e:
                 print("skip trace", sid, e)
 
+    # each blob's length, so the page's loading bar can show bytes (a static host compresses, which hides the length)
+    index["#bytes"] = {f"b/{h}.json": (out / "b" / f"{h}.json").stat().st_size for h in sorted(seen)}  # type: ignore[assignment]
     (out / "index.json").write_text(json.dumps(index, separators=(",", ":"), sort_keys=True), encoding="utf-8")
     size = sum(f.stat().st_size for f in out.rglob("*.json"))
     print(f"{len(index)} keys, {len(seen)} blobs, {size / 1e6:.1f} MB")

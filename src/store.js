@@ -20,4 +20,6 @@ export const useStore = () => useSyncExternalStore((f) => { subs.add(f); return 
 export const recall = (k, d) => read(k, d);
 export const remember = (k, v) => write(k, v);
 // The plugin's own backend (dashboard/plugin_api.py, mounted at /api/plugins/memory-atlas): the only thing fetched.
-export const rest = (path) => (ctx?.rest ? ctx.rest(path) : Promise.reject(new Error("no host")));
+// onProgress(bytes so far, total or 0) is called only where the host can stream a response (ctx.restStream: the
+// browser harness and the static demo); the desktop app's ctx.rest returns the parsed payload in one piece.
+export const rest = (path, onProgress) => (ctx?.restStream && onProgress ? ctx.restStream(path, onProgress) : ctx?.rest ? ctx.rest(path) : Promise.reject(new Error("no host")));

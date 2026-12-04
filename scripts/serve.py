@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +26,8 @@ def build_app():
     spec.loader.exec_module(mod)
     app = FastAPI(title="Memory Atlas harness")
     app.include_router(mod.router, prefix="/api/plugins/memory-atlas")
+    # build the answers a first page load asks for before anyone asks (the backend keeps them until the data changes)
+    threading.Thread(target=mod.warm, args=(True,), name="memory-atlas-warm", daemon=True).start()
     dist = ROOT / "preview" / "dist"
     if not dist.is_dir():
         raise SystemExit("preview/dist is missing: run `npm run preview` first")

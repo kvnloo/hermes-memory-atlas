@@ -134,7 +134,7 @@ var useStore = () => useSyncExternalStore((f) => {
 }, () => snap, () => snap);
 var recall = (k, d) => read(k, d);
 var remember = (k, v) => write(k, v);
-var rest = (path) => ctx?.rest ? ctx.rest(path) : Promise.reject(new Error("no host"));
+var rest = (path, onProgress) => ctx?.restStream && onProgress ? ctx.restStream(path, onProgress) : ctx?.rest ? ctx.rest(path) : Promise.reject(new Error("no host"));
 
 // assets/fonts/ArchivoBlack-Regular.woff2
 var ArchivoBlack_Regular_default = "data:font/woff2;base64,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";
@@ -253,6 +253,31 @@ button.matlas-tag:hover{background:var(--ui-control-hover-background)}
 .matlas-opt.col>div:first-child{flex:none}
 .matlas-nav{display:flex;gap:8px;align-items:center;margin-top:20px;flex-wrap:wrap}
 .matlas-nav .grow{flex:1}
+.matlas-prog{position:relative;height:4px;border-radius:2px;background:var(--ui-stroke-secondary);overflow:hidden}
+.matlas-prog i{position:absolute;left:0;top:0;bottom:0;background:var(--ui-accent);border-radius:2px;transition:width .18s ease-out}
+.matlas-prog[data-shimmer="1"]::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:40%;background:linear-gradient(90deg,transparent,var(--ui-accent),transparent);opacity:.6;animation:matlas-slide 1.1s linear infinite}
+.matlas-load{width:min(440px,92%);background:var(--ui-bg-elevated);border:1px solid var(--ui-stroke-secondary);border-radius:12px;padding:14px 16px;text-align:left}
+.matlas-load-head{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
+.matlas-load-head b{font-size:14px;font-weight:600}
+.matlas-load-head span{margin-left:auto;color:var(--ui-text-tertiary);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.matlas-stages{list-style:none;margin:10px 0 0;padding:0}
+.matlas-stages li{display:flex;align-items:center;gap:8px;padding:3px 0;color:var(--ui-text-tertiary)}
+.matlas-stages li i{width:8px;height:8px;border-radius:50%;flex:none;border:1px solid var(--ui-stroke-secondary)}
+.matlas-stages li b{font-weight:500;flex:none}
+.matlas-stages li span{margin-left:auto;min-width:0;font-size:12px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.matlas-stages li[data-state="done"] b,.matlas-stages li[data-state="loading"] b{color:var(--ui-text-primary)}
+.matlas-stages li[data-state="done"] i{background:var(--ui-green);border-color:var(--ui-green)}
+.matlas-stages li[data-state="loading"] i{background:var(--ui-accent);border-color:var(--ui-accent);animation:matlas-pulse 1s ease-in-out infinite}
+.matlas-stages li[data-state="error"] i{background:var(--ui-red);border-color:var(--ui-red)}
+.matlas-stages li[data-state="error"] span{color:var(--ui-red)}
+.matlas-strip{position:absolute;left:12px;top:10px;z-index:2;display:flex;flex-direction:column;gap:6px;min-width:220px;max-width:calc(100% - 24px);background:var(--ui-bg-elevated);border:1px solid var(--ui-stroke-secondary);border-radius:8px;padding:7px 10px;color:var(--ui-text-secondary);font-size:12px;font-variant-numeric:tabular-nums;pointer-events:none}
+.matlas-skel{display:block;height:10px;border-radius:5px;margin:0 0 8px;background:linear-gradient(90deg,var(--ui-bg-tertiary),var(--ui-stroke-secondary),var(--ui-bg-tertiary));background-size:200% 100%;animation:matlas-skel 1.3s linear infinite}
+.matlas-skel-row{display:flex;flex-wrap:wrap;gap:4px}
+.matlas-skel-row .matlas-skel{height:18px;margin:0}
+@keyframes matlas-slide{to{left:100%}}
+@keyframes matlas-pulse{50%{opacity:.35}}
+@keyframes matlas-skel{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.matlas-prog[data-shimmer="1"]::after,.matlas-stages li i,.matlas-skel{animation:none}.matlas-prog i{transition:none}}
 @media (max-width:640px){
   .matlas-body{flex-direction:column}
   .matlas-side{position:absolute;left:0;right:0;bottom:0;width:auto;max-width:none;max-height:56%;border-left:0;border-top:1px solid var(--ui-stroke-secondary);z-index:3}
@@ -262,8 +287,8 @@ button.matlas-tag:hover{background:var(--ui-control-hover-background)}
 `;
 
 // src/ui/Page.jsx
-import { useCallback, useEffect as useEffect3, useMemo as useMemo2, useRef as useRef3, useState as useState3 } from "react";
-import { Button as Button3, SegmentedControl as SegmentedControl2, host, useTheme } from "@hermes/plugin-sdk";
+import { useCallback, useEffect as useEffect4, useMemo as useMemo2, useRef as useRef3, useState as useState3 } from "react";
+import { Button as Button4, SegmentedControl as SegmentedControl2, host, useTheme } from "@hermes/plugin-sdk";
 
 // node_modules/atlas-engine/src/core/color.js
 var clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -357,8 +382,8 @@ function tintTable(items, A) {
   }
   const out = {};
   for (const [g, set] of by) {
-    const subs2 = [...set].sort(), n = subs2.length;
-    subs2.forEach((s, i) => {
+    const subs3 = [...set].sort(), n = subs3.length;
+    subs3.forEach((s, i) => {
       const k = n > 1 ? i / (n - 1) : 0.5;
       out[g + "|" + s] = fixed[s] ?? [Math.round(-16 + 32 * k), Math.round(10 - 20 * k)];
     });
@@ -1070,8 +1095,182 @@ function topTools(events, k = 6) {
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, k).map(([name, c]) => `${name} \xD7${c}`);
 }
 
+// src/data.js
+import { useEffect, useSyncExternalStore as useSyncExternalStore2 } from "react";
+var STALE_MS = 6e4;
+var MAX = 80;
+var entries = /* @__PURE__ */ new Map();
+var subs2 = /* @__PURE__ */ new Set();
+var version = 0;
+var stats = { requests: 0, hits: 0 };
+var emit2 = () => {
+  version++;
+  subs2.forEach((f) => f());
+};
+var subscribe = (f) => {
+  subs2.add(f);
+  return () => subs2.delete(f);
+};
+function touch(path) {
+  let e = entries.get(path);
+  if (e) entries.delete(path);
+  else e = { data: void 0, error: null, at: 0, ms: 0, got: 0, total: 0, promise: null };
+  entries.set(path, e);
+  for (const k of entries.keys()) {
+    if (entries.size <= MAX) break;
+    if (k !== path && !entries.get(k).promise) entries.delete(k);
+  }
+  return e;
+}
+function load(path, { force = false, stale = STALE_MS } = {}) {
+  const e = touch(path);
+  if (e.promise) return e.promise;
+  if (e.data !== void 0 && !force && Date.now() - e.at < stale) {
+    stats.hits++;
+    return Promise.resolve(e.data);
+  }
+  const t0 = performance.now();
+  e.got = e.total = 0;
+  stats.requests++;
+  e.promise = rest(path, (got, total) => {
+    e.got = got;
+    e.total = total || 0;
+    emit2();
+  }).then(
+    (data) => {
+      e.data = data;
+      e.error = null;
+      e.at = Date.now();
+      e.ms = performance.now() - t0;
+      e.promise = null;
+      emit2();
+      return data;
+    },
+    (err) => {
+      e.error = String(err?.message ?? err);
+      e.at = Date.now();
+      e.ms = performance.now() - t0;
+      e.promise = null;
+      emit2();
+      throw err;
+    }
+  );
+  emit2();
+  return e.promise;
+}
+function useData(path, every = 0) {
+  useSyncExternalStore2(subscribe, () => version, () => version);
+  useEffect(() => {
+    if (!path) return;
+    load(path).catch(() => {
+    });
+    if (!(every > 0)) return;
+    const timer = setInterval(() => {
+      if (!globalThis.document?.hidden) load(path, { force: true }).catch(() => {
+      });
+    }, every);
+    return () => clearInterval(timer);
+  }, [path, every]);
+  const e = path ? entries.get(path) : null;
+  const has = e?.data !== void 0 && e?.data !== null;
+  return { path, data: has ? e.data : null, error: !has && e && !e.promise ? e.error : null, loading: !!e?.promise, at: e?.at ?? 0, got: e?.got ?? 0, total: e?.total ?? 0 };
+}
+function useStages(stages, on, first = null, nonce = 0) {
+  useSyncExternalStore2(subscribe, () => version, () => version);
+  const key = stages.map((s) => s.path).join("\n");
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    const order = [...stages.slice(0, 1), ...stages.slice(1).filter((s) => s.id === first), ...stages.slice(1).filter((s) => s.id !== first)];
+    (async () => {
+      for (const s of order) {
+        if (!live) return;
+        try {
+          await load(s.path, { stale: Infinity });
+        } catch {
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [on, key, nonce]);
+  const rows = stages.map((s) => {
+    const e = entries.get(s.path), done2 = e?.data !== void 0 && e?.data !== null;
+    return {
+      id: s.id,
+      label: s.label,
+      path: s.path,
+      state: done2 ? "done" : e?.promise ? "loading" : e?.error ? "error" : "pending",
+      ms: e?.ms ?? 0,
+      got: e?.got ?? 0,
+      total: e?.total ?? 0,
+      error: e?.error ?? null,
+      count: done2 ? s.count?.(e.data) ?? "" : ""
+    };
+  });
+  const done = rows.filter((r) => r.state === "done").length, active = rows.find((r) => r.state === "loading") ?? null;
+  const part = active && active.total > 0 ? Math.min(1, active.got / active.total) : 0;
+  return {
+    rows,
+    done,
+    total: rows.length,
+    active,
+    failed: rows.filter((r) => r.state === "error"),
+    fraction: rows.length ? (done + part) / rows.length : 1,
+    ms: rows.reduce((a, r) => a + (r.state === "done" ? r.ms : 0), 0),
+    busy: on && rows.some((r) => r.state === "pending" || r.state === "loading")
+  };
+}
+
+// src/ui/Loader.jsx
+import { Button } from "@hermes/plugin-sdk";
+import { jsx, jsxs } from "react/jsx-runtime";
+var kb = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
+var took = (n) => n >= 1e3 ? (n / 1e3).toFixed(1) + " s" : Math.max(1, Math.round(n)) + " ms";
+function Bar({ fraction, shimmer }) {
+  const pct = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
+  return /* @__PURE__ */ jsx("div", { className: "matlas-prog", role: "progressbar", "aria-label": "Loading", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct, "data-shimmer": shimmer ? "1" : "0", "data-testid": "bar", children: /* @__PURE__ */ jsx("i", { style: { width: pct + "%" } }) });
+}
+var detail = (r) => r.state === "done" ? [r.count, took(r.ms)].filter(Boolean).join(" \xB7 ") : r.state === "loading" ? r.total ? `${kb(r.got)} of ${kb(r.total)}` : r.got ? kb(r.got) : "reading\u2026" : r.state === "error" ? "could not be read" : "waiting";
+var attrs = (boot) => ({ "data-testid": "progress", "data-done": boot.done, "data-total": boot.total, "data-stage": boot.active?.id ?? "", "data-busy": boot.busy ? "1" : "0" });
+var headline = (boot) => boot.busy ? (boot.active ? `Reading ${boot.active.label.toLowerCase()}` : "Starting") + ` \xB7 ${boot.done} of ${boot.total}` : boot.failed.length ? `${boot.done} of ${boot.total} read` : `All ${boot.total} read in ${took(boot.ms)}`;
+function LoadPanel({ boot, onRetry }) {
+  return /* @__PURE__ */ jsxs("div", { className: "matlas-load", ...attrs(boot), children: [
+    /* @__PURE__ */ jsxs("div", { className: "matlas-load-head", children: [
+      /* @__PURE__ */ jsx("b", { children: "Loading the map" }),
+      /* @__PURE__ */ jsx("span", { "data-testid": "progress-text", children: headline(boot) })
+    ] }),
+    /* @__PURE__ */ jsx(Bar, { fraction: boot.fraction, shimmer: boot.busy && !(boot.active?.total > 0) }),
+    /* @__PURE__ */ jsx("ol", { className: "matlas-stages", children: boot.rows.map((r) => /* @__PURE__ */ jsxs("li", { "data-testid": "stage", "data-id": r.id, "data-state": r.state, title: r.error ?? void 0, children: [
+      /* @__PURE__ */ jsx("i", {}),
+      /* @__PURE__ */ jsx("b", { children: r.label }),
+      /* @__PURE__ */ jsx("span", { children: detail(r) })
+    ] }, r.id)) }),
+    !boot.busy && boot.failed.length && onRetry ? /* @__PURE__ */ jsx("div", { className: "matlas-acts", children: /* @__PURE__ */ jsx(Button, { size: "sm", variant: "outline", "data-testid": "retry", onClick: onRetry, children: "Try again" }) }) : null
+  ] });
+}
+function LoadStrip({ boot }) {
+  return /* @__PURE__ */ jsxs("div", { className: "matlas-strip", "data-compact": "1", ...attrs(boot), children: [
+    /* @__PURE__ */ jsx("span", { "data-testid": "progress-text", children: headline(boot) }),
+    /* @__PURE__ */ jsx(Bar, { fraction: boot.fraction, shimmer: boot.busy && !(boot.active?.total > 0) })
+  ] });
+}
+function Reading({ label: label2 = "Reading\u2026", got = 0, total = 0 }) {
+  return /* @__PURE__ */ jsxs("div", { className: "matlas-load", "data-testid": "reading", children: [
+    /* @__PURE__ */ jsxs("div", { className: "matlas-load-head", children: [
+      /* @__PURE__ */ jsx("b", { children: label2 }),
+      /* @__PURE__ */ jsx("span", { children: total ? `${kb(got)} of ${kb(total)}` : got ? kb(got) : "" })
+    ] }),
+    /* @__PURE__ */ jsx(Bar, { fraction: total ? got / total : 0, shimmer: !total })
+  ] });
+}
+function Skeleton({ lines = 4, chips = false }) {
+  return /* @__PURE__ */ jsx("div", { className: chips ? "matlas-skel-row" : void 0, "data-testid": "skeleton", "aria-busy": "true", "aria-label": "Loading", children: Array.from({ length: lines }, (_, i) => /* @__PURE__ */ jsx("i", { className: "matlas-skel", style: chips ? { width: 56 + i % 3 * 18 } : { width: `${[96, 88, 93, 64, 90, 72][i % 6]}%` } }, i)) });
+}
+
 // src/ui/Map.jsx
-import { useEffect, useRef } from "react";
+import { useEffect as useEffect2, useRef } from "react";
 
 // node_modules/atlas-engine/src/core/layout.js
 var TAU = Math.PI * 2;
@@ -2812,10 +3011,10 @@ function createAtlas({
 }
 
 // src/ui/Map.jsx
-import { jsx } from "react/jsx-runtime";
+import { jsx as jsx2 } from "react/jsx-runtime";
 var PAD = 8;
 var TAG = /^‹ | ›$/;
-function guardText(el, rule, stats) {
+function guardText(el, rule, stats2) {
   const ctx2 = el.getContext("2d");
   if (!ctx2 || ctx2.__matlas) return;
   ctx2.__matlas = true;
@@ -2829,13 +3028,13 @@ function guardText(el, rule, stats) {
       while (c.length > 1 && ctx2.measureText(c.join("") + "\u2026").width > room) c.pop();
       s = c.join("").trimEnd() + "\u2026";
       w = ctx2.measureText(s).width;
-      stats.cut++;
+      stats2.cut++;
     }
     const al = ctx2.textAlign, l = al === "center" ? x - w / 2 : al === "right" || al === "end" ? x - w : x;
     const nx = l < PAD ? x + (PAD - l) : l + w > W - PAD ? x - (l + w - (W - PAD)) : x;
-    stats.drawn++;
-    if (nx !== x) stats.moved++;
-    if (l + (nx - x) < 0 || l + (nx - x) + w > W) stats.outside++;
+    stats2.drawn++;
+    if (nx !== x) stats2.moved++;
+    if (l + (nx - x) < 0 || l + (nx - x) + w > W) stats2.outside++;
     return [s, nx];
   };
   for (const name of ["fillText", "strokeText"]) {
@@ -2843,7 +3042,7 @@ function guardText(el, rule, stats) {
     ctx2[name] = (str, x, y, ...rest2) => {
       const keep = rule();
       if (keep != null && TAG.test(String(str)) && String(str).replace(TAG, "") !== keep) {
-        stats.dropped++;
+        stats2.dropped++;
         return;
       }
       const [s, nx] = fit(str, x);
@@ -2856,7 +3055,7 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, 
   const live = useRef({});
   live.current = { built, pulse, onTap, onHold, sheet, keep: keep == null ? null : String(keep).toUpperCase() };
   const shown = useRef(null);
-  useEffect(() => {
+  useEffect2(() => {
     const el = canvas.current;
     const made = [], create = document.createElement;
     document.createElement = function(tag, ...rest2) {
@@ -2865,7 +3064,7 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, 
       return node;
     };
     let A;
-    const stats = el.__labels = { drawn: 0, moved: 0, cut: 0, dropped: 0, outside: 0 };
+    const stats2 = el.__labels = { drawn: 0, moved: 0, cut: 0, dropped: 0, outside: 0 };
     const rule = () => live.current.keep;
     try {
       A = createAtlas({
@@ -2889,7 +3088,7 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, 
     } finally {
       document.createElement = create;
     }
-    for (const c of [el, ...made]) guardText(c, rule, stats);
+    for (const c of [el, ...made]) guardText(c, rule, stats2);
     atlas.current = A;
     if (apiRef) apiRef.current = A;
     shown.current = null;
@@ -2916,10 +3115,10 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, 
       atlas.current = null;
     };
   }, [layout2]);
-  useEffect(() => {
+  useEffect2(() => {
     atlas.current?.setTheme(mode);
   }, [mode, layout2]);
-  useEffect(() => {
+  useEffect2(() => {
     const A = atlas.current;
     if (!A || !built || !org) return;
     const was = shown.current;
@@ -2933,80 +3132,72 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, 
     }
     if (was !== built.adapter.id) A.fitAll(was ? 700 : 1);
   }, [built, org, layout2]);
-  useEffect(() => {
+  useEffect2(() => {
     atlas.current?.setLit(lit);
   }, [lit, built, org, layout2]);
-  useEffect(() => {
+  useEffect2(() => {
     atlas.current?.kick();
   }, [keep]);
-  useEffect(() => {
+  useEffect2(() => {
     const A = atlas.current;
     if (!A) return;
     A.setMotion(!!pulse);
     for (const n of A.graph.byId.values()) n.act = void 0;
     A.kick();
   }, [pulse, built, layout2]);
-  return /* @__PURE__ */ jsx("div", { className: "matlas-map", ref: wrap, "data-testid": "map", children: /* @__PURE__ */ jsx("canvas", { ref: canvas, tabIndex: 0, "aria-label": built ? `${built.adapter.title} map` : "Map" }, `${layout2.rows}:${layout2.spacing}`) });
+  return /* @__PURE__ */ jsx2("div", { className: "matlas-map", ref: wrap, "data-testid": "map", children: /* @__PURE__ */ jsx2("canvas", { ref: canvas, tabIndex: 0, "aria-label": built ? `${built.adapter.title} map` : "Map" }, `${layout2.rows}:${layout2.spacing}`) });
 }
 
 // src/ui/Card.jsx
-import { useEffect as useEffect2, useMemo, useRef as useRef2, useState } from "react";
-import { Button } from "@hermes/plugin-sdk";
-import { Fragment, jsx as jsx2, jsxs } from "react/jsx-runtime";
-function useFetch(path) {
-  const [st, set] = useState({ path: null, data: null, error: null });
-  useEffect2(() => {
-    if (!path) return;
-    let on = true;
-    rest(path).then((data) => on && set({ path, data, error: null }), (e) => on && set({ path, data: null, error: String(e?.message ?? e) }));
-    return () => {
-      on = false;
-    };
-  }, [path]);
-  return st.path === path ? st : { path, data: null, error: null, loading: !!path };
-}
+import { useEffect as useEffect3, useMemo, useRef as useRef2, useState } from "react";
+import { Button as Button2 } from "@hermes/plugin-sdk";
+import { Fragment, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
 var TONE = { error: "var(--ui-red)", refused: "var(--ui-yellow)", ok: "var(--ui-green)" };
 function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, onSame, sheet }) {
-  const text = useFetch(card.text?.path ?? null);
-  const trace = useFetch(datasetId === "sessions" && !card.chips?.length ? `/traces?session=${encodeURIComponent(item.id)}&per=400` : null);
+  const text = useData(card.text?.path ?? null);
+  const trace = useData(datasetId === "sessions" && !card.chips?.length ? `/traces?session=${encodeURIComponent(item.id)}&per=400` : null);
   const chips = card.chips?.length ? card.chips : topTools(trace.data?.sessions?.[0]?.events);
   const links = (card.links ?? []).filter((id) => names.has(id)).slice(0, 14);
-  return /* @__PURE__ */ jsxs("aside", { className: "matlas-side", "data-testid": "card", ref: sheet, "aria-label": "Details", children: [
-    /* @__PURE__ */ jsxs("header", { children: [
-      /* @__PURE__ */ jsxs("div", { children: [
-        /* @__PURE__ */ jsx2("div", { className: "matlas-kicker", children: card.kicker }),
-        /* @__PURE__ */ jsx2("div", { className: "matlas-title", "data-testid": "card-title", children: card.title })
+  return /* @__PURE__ */ jsxs2("aside", { className: "matlas-side", "data-testid": "card", ref: sheet, "aria-label": "Details", children: [
+    /* @__PURE__ */ jsxs2("header", { children: [
+      /* @__PURE__ */ jsxs2("div", { children: [
+        /* @__PURE__ */ jsx3("div", { className: "matlas-kicker", children: card.kicker }),
+        /* @__PURE__ */ jsx3("div", { className: "matlas-title", "data-testid": "card-title", children: card.title })
       ] }),
-      /* @__PURE__ */ jsx2(Button, { variant: "ghost", size: "sm", "data-testid": "card-close", "aria-label": "Close", onClick: onClose, children: "Close" })
+      /* @__PURE__ */ jsx3(Button2, { variant: "ghost", size: "sm", "data-testid": "card-close", "aria-label": "Close", onClick: onClose, children: "Close" })
     ] }),
-    /* @__PURE__ */ jsxs("div", { className: "matlas-pad", children: [
-      /* @__PURE__ */ jsx2("ul", { className: "matlas-meta", children: (card.meta ?? []).map((m, i) => /* @__PURE__ */ jsx2("li", { children: m }, i)) }),
-      card.note ? /* @__PURE__ */ jsx2("p", { className: "matlas-note", children: card.note }) : null,
-      card.body ? /* @__PURE__ */ jsx2("pre", { className: "matlas-pre", "data-testid": "card-body", children: card.body }) : card.bodyOff ? /* @__PURE__ */ jsx2("p", { className: "matlas-note", "data-testid": "card-notext", children: "Text previews are off. Turn them on in Customize to read it here." }) : null,
-      card.text ? text.data ? /* @__PURE__ */ jsxs("pre", { className: "matlas-pre", "data-testid": "card-text", children: [
+    /* @__PURE__ */ jsxs2("div", { className: "matlas-pad", children: [
+      /* @__PURE__ */ jsx3("ul", { className: "matlas-meta", children: (card.meta ?? []).map((m, i) => /* @__PURE__ */ jsx3("li", { children: m }, i)) }),
+      card.note ? /* @__PURE__ */ jsx3("p", { className: "matlas-note", children: card.note }) : null,
+      card.body ? /* @__PURE__ */ jsx3("pre", { className: "matlas-pre", "data-testid": "card-body", children: card.body }) : card.bodyOff ? /* @__PURE__ */ jsx3("p", { className: "matlas-note", "data-testid": "card-notext", children: "Text previews are off. Turn them on in Customize to read it here." }) : null,
+      card.text ? text.data ? /* @__PURE__ */ jsxs2("pre", { className: "matlas-pre", "data-testid": "card-text", children: [
         text.data.content,
         text.data.truncated ? "\n\u2026" : ""
-      ] }) : /* @__PURE__ */ jsx2("p", { className: "matlas-note", children: text.error ? "The text could not be read." : "Reading\u2026" }) : null,
-      chips.length ? /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsx2("div", { className: "matlas-h", children: card.chipsLabel ?? "Top tools" }),
-        /* @__PURE__ */ jsx2("div", { className: "matlas-tags", "data-testid": "card-chips", children: chips.map((c) => /* @__PURE__ */ jsx2("span", { className: "matlas-tag", children: c }, c)) })
+      ] }) : text.error ? /* @__PURE__ */ jsx3("p", { className: "matlas-note", children: "The text could not be read." }) : /* @__PURE__ */ jsx3(Skeleton, { lines: 6 }) : null,
+      !chips.length && trace.loading ? /* @__PURE__ */ jsxs2(Fragment, { children: [
+        /* @__PURE__ */ jsx3("div", { className: "matlas-h", children: card.chipsLabel ?? "Top tools" }),
+        /* @__PURE__ */ jsx3(Skeleton, { lines: 4, chips: true })
       ] }) : null,
-      card.rows?.length ? /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsx2("div", { className: "matlas-h", children: card.rowsLabel }),
-        /* @__PURE__ */ jsx2("ul", { className: "matlas-list", "data-testid": "card-rows", children: card.rows.map((r, i) => /* @__PURE__ */ jsx2("li", { children: /* @__PURE__ */ jsxs("button", { className: "matlas-item", onClick: () => onTrace(r.trace), title: "Show this session's trace", children: [
-          /* @__PURE__ */ jsxs("b", { children: [
-            r.tone ? /* @__PURE__ */ jsx2("i", { style: { background: TONE[r.tone] ?? "var(--ui-text-quaternary)" } }) : null,
+      chips.length ? /* @__PURE__ */ jsxs2(Fragment, { children: [
+        /* @__PURE__ */ jsx3("div", { className: "matlas-h", children: card.chipsLabel ?? "Top tools" }),
+        /* @__PURE__ */ jsx3("div", { className: "matlas-tags", "data-testid": "card-chips", children: chips.map((c) => /* @__PURE__ */ jsx3("span", { className: "matlas-tag", children: c }, c)) })
+      ] }) : null,
+      card.rows?.length ? /* @__PURE__ */ jsxs2(Fragment, { children: [
+        /* @__PURE__ */ jsx3("div", { className: "matlas-h", children: card.rowsLabel }),
+        /* @__PURE__ */ jsx3("ul", { className: "matlas-list", "data-testid": "card-rows", children: card.rows.map((r, i) => /* @__PURE__ */ jsx3("li", { children: /* @__PURE__ */ jsxs2("button", { className: "matlas-item", onClick: () => onTrace(r.trace), title: "Show this session's trace", children: [
+          /* @__PURE__ */ jsxs2("b", { children: [
+            r.tone ? /* @__PURE__ */ jsx3("i", { style: { background: TONE[r.tone] ?? "var(--ui-text-quaternary)" } }) : null,
             r.title
           ] }),
-          /* @__PURE__ */ jsx2("span", { children: r.sub })
+          /* @__PURE__ */ jsx3("span", { children: r.sub })
         ] }) }, i)) })
       ] }) : null,
-      links.length ? /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsx2("div", { className: "matlas-h", children: "Linked" }),
-        /* @__PURE__ */ jsx2("div", { className: "matlas-tags", "data-testid": "card-links", children: links.map((id) => /* @__PURE__ */ jsx2("button", { className: "matlas-tag", onClick: () => onPick(id), children: names.get(id) }, id)) })
+      links.length ? /* @__PURE__ */ jsxs2(Fragment, { children: [
+        /* @__PURE__ */ jsx3("div", { className: "matlas-h", children: "Linked" }),
+        /* @__PURE__ */ jsx3("div", { className: "matlas-tags", "data-testid": "card-links", children: links.map((id) => /* @__PURE__ */ jsx3("button", { className: "matlas-tag", onClick: () => onPick(id), children: names.get(id) }, id)) })
       ] }) : null,
-      card.actions?.length ? /* @__PURE__ */ jsx2("div", { className: "matlas-acts", children: card.actions.map((a) => /* @__PURE__ */ jsx2(
-        Button,
+      card.actions?.length ? /* @__PURE__ */ jsx3("div", { className: "matlas-acts", children: card.actions.map((a) => /* @__PURE__ */ jsx3(
+        Button2,
         {
           size: "sm",
           variant: a.id === "open" ? "default" : "outline",
@@ -3029,36 +3220,36 @@ function Timeline({ session, items, current, upTo, onPick, onClose, onOpenSessio
     n.has(gid) ? n.delete(gid) : n.add(gid);
     return n;
   });
-  useEffect2(() => {
+  useEffect3(() => {
     if (upTo == null || upTo < 0) return;
     list.current?.querySelector(`[data-at~="${Math.min(upTo, items.length - 1)}"]`)?.scrollIntoView?.({ block: "nearest" });
   }, [upTo, items.length, open]);
   const row = (t, i, inGroup) => {
     const e = t.row, bad = failed(e);
-    return /* @__PURE__ */ jsx2("li", { "data-at": i, style: { opacity: upTo != null && i > upTo ? 0.35 : 1 }, children: /* @__PURE__ */ jsxs("button", { className: "matlas-item", "aria-current": current === t.id, "data-kind": e.kind, "data-out": bad && e.kind === "result" ? e.out : void 0, onClick: () => onPick(t.id), style: { paddingLeft: inGroup ? 38 : e.kind === "user" ? 4 : e.kind === "assistant" ? 14 : 24 }, children: [
-      /* @__PURE__ */ jsxs("b", { children: [
-        /* @__PURE__ */ jsx2("i", { style: { background: colorOf(t) } }),
+    return /* @__PURE__ */ jsx3("li", { "data-at": i, style: { opacity: upTo != null && i > upTo ? 0.35 : 1 }, children: /* @__PURE__ */ jsxs2("button", { className: "matlas-item", "aria-current": current === t.id, "data-kind": e.kind, "data-out": bad && e.kind === "result" ? e.out : void 0, onClick: () => onPick(t.id), style: { paddingLeft: inGroup ? 38 : e.kind === "user" ? 4 : e.kind === "assistant" ? 14 : 24 }, children: [
+      /* @__PURE__ */ jsxs2("b", { children: [
+        /* @__PURE__ */ jsx3("i", { style: { background: colorOf(t) } }),
         t.name,
-        bad ? /* @__PURE__ */ jsx2("em", { className: "matlas-out", "data-out": e.out, children: FAIL[e.out] }) : null
+        bad ? /* @__PURE__ */ jsx3("em", { className: "matlas-out", "data-out": e.out, children: FAIL[e.out] }) : null
       ] }),
-      /* @__PURE__ */ jsx2("span", { children: e.preview ?? e.args?.text ?? (e.args?.keys?.length ? `args: ${e.args.keys.join(", ")}` : e.chars != null ? `${e.chars} characters` : "") })
+      /* @__PURE__ */ jsx3("span", { children: e.preview ?? e.args?.text ?? (e.args?.keys?.length ? `args: ${e.args.keys.join(", ")}` : e.chars != null ? `${e.chars} characters` : "") })
     ] }) }, t.id);
   };
-  return /* @__PURE__ */ jsxs("aside", { className: "matlas-side", "data-testid": "timeline", ref: sheet, "aria-label": "Trace timeline", children: [
-    /* @__PURE__ */ jsxs("header", { children: [
-      /* @__PURE__ */ jsxs("div", { children: [
-        /* @__PURE__ */ jsxs("div", { className: "matlas-kicker", children: [
+  return /* @__PURE__ */ jsxs2("aside", { className: "matlas-side", "data-testid": "timeline", ref: sheet, "aria-label": "Trace timeline", children: [
+    /* @__PURE__ */ jsxs2("header", { children: [
+      /* @__PURE__ */ jsxs2("div", { children: [
+        /* @__PURE__ */ jsxs2("div", { className: "matlas-kicker", children: [
           "Trace \xB7 ",
           session.source,
           session.model ? ` \xB7 ${session.model}` : ""
         ] }),
-        /* @__PURE__ */ jsx2("div", { className: "matlas-title", children: session.title || "Untitled session" })
+        /* @__PURE__ */ jsx3("div", { className: "matlas-title", children: session.title || "Untitled session" })
       ] }),
-      /* @__PURE__ */ jsx2(Button, { variant: "ghost", size: "sm", "data-testid": "timeline-close", "aria-label": "Close", onClick: onClose, children: "Close" })
+      /* @__PURE__ */ jsx3(Button2, { variant: "ghost", size: "sm", "data-testid": "timeline-close", "aria-label": "Close", onClick: onClose, children: "Close" })
     ] }),
-    /* @__PURE__ */ jsxs("div", { className: "matlas-pad", children: [
-      /* @__PURE__ */ jsxs("ul", { className: "matlas-meta", children: [
-        /* @__PURE__ */ jsxs("li", { children: [
+    /* @__PURE__ */ jsxs2("div", { className: "matlas-pad", children: [
+      /* @__PURE__ */ jsxs2("ul", { className: "matlas-meta", children: [
+        /* @__PURE__ */ jsxs2("li", { children: [
           "started ",
           fmtTime(session.started),
           " \xB7 ",
@@ -3066,28 +3257,28 @@ function Timeline({ session, items, current, upTo, onPick, onClose, onOpenSessio
           " events",
           session.more ? " (first part)" : ""
         ] }),
-        session.parent ? /* @__PURE__ */ jsx2("li", { children: "spawned by another session" }) : null,
-        session.children?.length ? /* @__PURE__ */ jsxs("li", { children: [
+        session.parent ? /* @__PURE__ */ jsx3("li", { children: "spawned by another session" }) : null,
+        session.children?.length ? /* @__PURE__ */ jsxs2("li", { children: [
           "spawned ",
           session.children.length,
           " ",
           session.children.length === 1 ? "session" : "sessions"
         ] }) : null
       ] }),
-      card ? /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsxs("div", { className: "matlas-h", "data-testid": "event-title", children: [
+      card ? /* @__PURE__ */ jsxs2(Fragment, { children: [
+        /* @__PURE__ */ jsxs2("div", { className: "matlas-h", "data-testid": "event-title", children: [
           card.title === `Turn ${items.find((t) => t.id === current)?.row.turn}` ? card.kicker.split(" \xB7 ")[0] : card.kicker,
           " \xB7 ",
           card.title
         ] }),
-        card.body ? /* @__PURE__ */ jsx2("pre", { className: "matlas-pre", "data-testid": "card-body", children: card.body }) : card.bodyOff ? /* @__PURE__ */ jsx2("p", { className: "matlas-note", "data-testid": "card-notext", children: "Text previews are off. Turn them on in Customize to read it here." }) : null
+        card.body ? /* @__PURE__ */ jsx3("pre", { className: "matlas-pre", "data-testid": "card-body", children: card.body }) : card.bodyOff ? /* @__PURE__ */ jsx3("p", { className: "matlas-note", "data-testid": "card-notext", children: "Text previews are off. Turn them on in Customize to read it here." }) : null
       ] }) : null,
-      /* @__PURE__ */ jsx2("ul", { className: "matlas-list", "data-testid": "timeline-rows", ref: list, children: rows.map((r) => {
+      /* @__PURE__ */ jsx3("ul", { className: "matlas-list", "data-testid": "timeline-rows", ref: list, children: rows.map((r) => {
         if (!r.group) return row(r.t, r.i, false);
         const g = r.group, isOpen = open.has(g.id), done = upTo == null ? g.n : g.results.filter((i) => i <= upTo).length, has = g.members.some((m) => m.t.id === current);
         const names = g.names.slice(0, 3).join(", ") + (g.names.length > 3 ? ` +${g.names.length - 3}` : ""), head = g.members.find((m) => m.t.row.kind === "result").t.row;
         return [
-          /* @__PURE__ */ jsx2("li", { "data-at": isOpen ? void 0 : g.members.map((m) => m.i).join(" "), style: { opacity: upTo != null && g.first > upTo ? 0.35 : 1 }, children: /* @__PURE__ */ jsxs(
+          /* @__PURE__ */ jsx3("li", { "data-at": isOpen ? void 0 : g.members.map((m) => m.i).join(" "), style: { opacity: upTo != null && g.first > upTo ? 0.35 : 1 }, children: /* @__PURE__ */ jsxs2(
             "button",
             {
               className: "matlas-item matlas-group",
@@ -3100,54 +3291,54 @@ function Timeline({ session, items, current, upTo, onPick, onClose, onOpenSessio
               onClick: () => toggle(g.id),
               style: { paddingLeft: 24 },
               children: [
-                /* @__PURE__ */ jsxs("b", { children: [
-                  /* @__PURE__ */ jsx2("u", { "aria-hidden": "true", children: isOpen ? "\u25BE" : "\u25B8" }),
+                /* @__PURE__ */ jsxs2("b", { children: [
+                  /* @__PURE__ */ jsx3("u", { "aria-hidden": "true", children: isOpen ? "\u25BE" : "\u25B8" }),
                   names,
-                  /* @__PURE__ */ jsxs("em", { className: "matlas-out", "data-out": g.out, children: [
+                  /* @__PURE__ */ jsxs2("em", { className: "matlas-out", "data-out": g.out, children: [
                     FAIL[g.out],
                     " \xD7",
                     done === g.n ? g.n : `${done} of ${g.n}`
                   ] })
                 ] }),
-                /* @__PURE__ */ jsxs("span", { children: [
+                /* @__PURE__ */ jsxs2("span", { children: [
                   head.preview ?? `the same result ${g.n} times in a row`,
                   " \xB7 ",
                   isOpen ? "fold" : "show each"
                 ] }),
-                /* @__PURE__ */ jsx2("span", { className: "matlas-wall", "aria-hidden": "true", children: g.results.map((i, k) => /* @__PURE__ */ jsx2("i", { "data-on": k < done }, i)) })
+                /* @__PURE__ */ jsx3("span", { className: "matlas-wall", "aria-hidden": "true", children: g.results.map((i, k) => /* @__PURE__ */ jsx3("i", { "data-on": k < done }, i)) })
               ]
             }
           ) }, `g:${g.id}`),
           ...isOpen ? g.members.map((m) => row(m.t, m.i, true)) : []
         ];
       }) }),
-      /* @__PURE__ */ jsx2("div", { className: "matlas-acts", children: /* @__PURE__ */ jsx2(Button, { size: "sm", "data-testid": "act-open", onClick: () => onOpenSession(session.id), children: "Open session" }) })
+      /* @__PURE__ */ jsx3("div", { className: "matlas-acts", children: /* @__PURE__ */ jsx3(Button2, { size: "sm", "data-testid": "act-open", onClick: () => onOpenSession(session.id), children: "Open session" }) })
     ] })
   ] });
 }
 
 // src/ui/Setup.jsx
 import { useState as useState2 } from "react";
-import { Button as Button2, SegmentedControl, Switch } from "@hermes/plugin-sdk";
-import { Fragment as Fragment2, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
+import { Button as Button3, SegmentedControl, Switch } from "@hermes/plugin-sdk";
+import { Fragment as Fragment2, jsx as jsx4, jsxs as jsxs3 } from "react/jsx-runtime";
 var seg = (list) => list.map(([id, label2]) => ({ id, label: label2 }));
 function Opt({ title, hint, children, col, id }) {
-  return /* @__PURE__ */ jsxs2("div", { className: "matlas-opt" + (col ? " col" : ""), "data-testid": id, children: [
-    /* @__PURE__ */ jsxs2("div", { children: [
-      /* @__PURE__ */ jsx3("b", { children: title }),
-      hint ? /* @__PURE__ */ jsx3("span", { children: hint }) : null
+  return /* @__PURE__ */ jsxs3("div", { className: "matlas-opt" + (col ? " col" : ""), "data-testid": id, children: [
+    /* @__PURE__ */ jsxs3("div", { children: [
+      /* @__PURE__ */ jsx4("b", { children: title }),
+      hint ? /* @__PURE__ */ jsx4("span", { children: hint }) : null
     ] }),
-    /* @__PURE__ */ jsx3("div", { className: "matlas-scroll", children })
+    /* @__PURE__ */ jsx4("div", { className: "matlas-scroll", children })
   ] });
 }
-var Toggle = ({ id, title, hint, value, onChange }) => /* @__PURE__ */ jsx3(Opt, { id, title, hint, children: /* @__PURE__ */ jsx3(Switch, { checked: !!value, onCheckedChange: onChange, "aria-label": title }) });
-var Pick = ({ id, title, hint, value, options, onChange }) => /* @__PURE__ */ jsx3(Opt, { id, title, hint, col: true, children: /* @__PURE__ */ jsx3(SegmentedControl, { options: seg(options), value, onChange, sizing: "content" }) });
+var Toggle = ({ id, title, hint, value, onChange }) => /* @__PURE__ */ jsx4(Opt, { id, title, hint, children: /* @__PURE__ */ jsx4(Switch, { checked: !!value, onCheckedChange: onChange, "aria-label": title }) });
+var Pick = ({ id, title, hint, value, options, onChange }) => /* @__PURE__ */ jsx4(Opt, { id, title, hint, col: true, children: /* @__PURE__ */ jsx4(SegmentedControl, { options: seg(options), value, onChange, sizing: "content" }) });
 var SECTIONS = [
   {
     id: "data",
     title: "What to map",
     blurb: "Each data set is its own map; you switch between them at the top of the page.",
-    body: (s, set) => DATASETS.map((d) => /* @__PURE__ */ jsx3(Toggle, { id: `set-${d.id}`, title: d.name, hint: d.blurb, value: s.datasets[d.id], onChange: (v) => set({ datasets: { ...s.datasets, [d.id]: v } }) }, d.id))
+    body: (s, set) => DATASETS.map((d) => /* @__PURE__ */ jsx4(Toggle, { id: `set-${d.id}`, title: d.name, hint: d.blurb, value: s.datasets[d.id], onChange: (v) => set({ datasets: { ...s.datasets, [d.id]: v } }) }, d.id))
   },
   {
     id: "arrange",
@@ -3155,10 +3346,10 @@ var SECTIONS = [
     blurb: "The rings file every dot from the centre out. Colour says one more thing about it.",
     body: (s, set) => DATASETS.filter((d) => s.datasets[d.id]).map((d) => {
       const a = s.arrange[d.id], upd = (p) => set({ arrange: { ...s.arrange, [d.id]: { ...a, ...p } } });
-      return /* @__PURE__ */ jsxs2("div", { children: [
-        /* @__PURE__ */ jsx3("h2", { children: d.name }),
-        /* @__PURE__ */ jsx3(Pick, { id: `rings-${d.id}`, title: "Rings", hint: "centre \u2192 edge", value: a.rings, options: ARRANGE[d.id].rings, onChange: (v) => upd({ rings: v, lens: a.lens === v ? "path" : a.lens }) }),
-        /* @__PURE__ */ jsx3(Pick, { id: `lens-${d.id}`, title: "Opens sorted and coloured by", hint: "you can change it any time with the Sort pill", value: a.lens === a.rings ? "path" : a.lens, options: lensOptions(d.id, a.rings), onChange: (v) => upd({ lens: v }) })
+      return /* @__PURE__ */ jsxs3("div", { children: [
+        /* @__PURE__ */ jsx4("h2", { children: d.name }),
+        /* @__PURE__ */ jsx4(Pick, { id: `rings-${d.id}`, title: "Rings", hint: "centre \u2192 edge", value: a.rings, options: ARRANGE[d.id].rings, onChange: (v) => upd({ rings: v, lens: a.lens === v ? "path" : a.lens }) }),
+        /* @__PURE__ */ jsx4(Pick, { id: `lens-${d.id}`, title: "Opens sorted and coloured by", hint: "you can change it any time with the Sort pill", value: a.lens === a.rings ? "path" : a.lens, options: lensOptions(d.id, a.rings), onChange: (v) => upd({ lens: v }) })
       ] }, d.id);
     })
   },
@@ -3166,18 +3357,18 @@ var SECTIONS = [
     id: "scope",
     title: "How far back, and which sessions",
     blurb: "Applies to sessions, tool calls and traces. Skills and memories always show in full.",
-    body: (s, set) => /* @__PURE__ */ jsxs2(Fragment2, { children: [
-      /* @__PURE__ */ jsx3(Pick, { id: "window", title: "Time window", value: s.window, options: WINDOWS, onChange: (v) => set({ window: v }) }),
-      /* @__PURE__ */ jsx3(Toggle, { id: "inc-subagent", title: "Subagent sessions", hint: "sessions another session spawned", value: s.include.subagent, onChange: (v) => set({ include: { ...s.include, subagent: v } }) }),
-      /* @__PURE__ */ jsx3(Toggle, { id: "inc-cron", title: "Scheduled sessions", hint: "cron and other unattended runs", value: s.include.cron, onChange: (v) => set({ include: { ...s.include, cron: v } }) }),
-      /* @__PURE__ */ jsx3(Toggle, { id: "inc-hidden", title: "Hidden and archived sessions", value: s.include.hidden, onChange: (v) => set({ include: { ...s.include, hidden: v } }) })
+    body: (s, set) => /* @__PURE__ */ jsxs3(Fragment2, { children: [
+      /* @__PURE__ */ jsx4(Pick, { id: "window", title: "Time window", value: s.window, options: WINDOWS, onChange: (v) => set({ window: v }) }),
+      /* @__PURE__ */ jsx4(Toggle, { id: "inc-subagent", title: "Subagent sessions", hint: "sessions another session spawned", value: s.include.subagent, onChange: (v) => set({ include: { ...s.include, subagent: v } }) }),
+      /* @__PURE__ */ jsx4(Toggle, { id: "inc-cron", title: "Scheduled sessions", hint: "cron and other unattended runs", value: s.include.cron, onChange: (v) => set({ include: { ...s.include, cron: v } }) }),
+      /* @__PURE__ */ jsx4(Toggle, { id: "inc-hidden", title: "Hidden and archived sessions", value: s.include.hidden, onChange: (v) => set({ include: { ...s.include, hidden: v } }) })
     ] })
   },
   {
     id: "privacy",
     title: "Message text",
     blurb: "Off by default. The maps work from counts, names and times alone.",
-    body: (s, set) => /* @__PURE__ */ jsx3(
+    body: (s, set) => /* @__PURE__ */ jsx4(
       Toggle,
       {
         id: "previews",
@@ -3192,11 +3383,11 @@ var SECTIONS = [
     id: "look",
     title: "Motion and look",
     blurb: "",
-    body: (s, set) => /* @__PURE__ */ jsxs2(Fragment2, { children: [
-      /* @__PURE__ */ jsx3(Toggle, { id: "pulse", title: "Live pulse", hint: "a wedge glows when something in it was just used; recent dots send out slow rings", value: s.pulse, onChange: (v) => set({ pulse: v }) }),
-      /* @__PURE__ */ jsx3(Pick, { id: "refresh", title: "Refresh", hint: "how often the map reloads while open", value: s.refresh, options: REFRESH, onChange: (v) => set({ refresh: v }) }),
-      /* @__PURE__ */ jsx3(Pick, { id: "theme", title: "Map colours", value: s.theme, options: [["app", "Follow app"], ["dark", "Dark"], ["light", "Light"]], onChange: (v) => set({ theme: v }) }),
-      /* @__PURE__ */ jsx3(Pick, { id: "density", title: "Density", hint: "compact packs more rows on a smaller ring", value: s.density, options: [["comfortable", "Comfortable"], ["compact", "Compact"]], onChange: (v) => set({ density: v }) })
+    body: (s, set) => /* @__PURE__ */ jsxs3(Fragment2, { children: [
+      /* @__PURE__ */ jsx4(Toggle, { id: "pulse", title: "Live pulse", hint: "a wedge glows when something in it was just used; recent dots send out slow rings", value: s.pulse, onChange: (v) => set({ pulse: v }) }),
+      /* @__PURE__ */ jsx4(Pick, { id: "refresh", title: "Refresh", hint: "how often the map reloads while open", value: s.refresh, options: REFRESH, onChange: (v) => set({ refresh: v }) }),
+      /* @__PURE__ */ jsx4(Pick, { id: "theme", title: "Map colours", value: s.theme, options: [["app", "Follow app"], ["dark", "Dark"], ["light", "Light"]], onChange: (v) => set({ theme: v }) }),
+      /* @__PURE__ */ jsx4(Pick, { id: "density", title: "Density", hint: "compact packs more rows on a smaller ring", value: s.density, options: [["comfortable", "Comfortable"], ["compact", "Compact"]], onChange: (v) => set({ density: v }) })
     ] })
   }
 ];
@@ -3204,69 +3395,60 @@ function Setup({ settings, first, onDone, onCancel, onReset }) {
   const [draft, setDraft] = useState2(settings), [step, setStep] = useState2(0);
   const set = (p) => setDraft((d) => normalize({ ...d, ...p }));
   const S = SECTIONS[step], last = step === SECTIONS.length - 1;
-  return /* @__PURE__ */ jsx3("div", { className: "matlas-setup", "data-testid": "setup", "data-step": S.id, children: /* @__PURE__ */ jsxs2("div", { children: [
-    /* @__PURE__ */ jsx3("h1", { children: first ? "Set up Memory Atlas" : "Customize Memory Atlas" }),
-    /* @__PURE__ */ jsx3("p", { children: first ? "Five short choices about what to map and how. Skip to take the defaults; Customize brings this back." : "Change what is mapped and how it is drawn." }),
-    /* @__PURE__ */ jsx3("div", { className: "matlas-steps", "aria-hidden": "true", children: SECTIONS.map((x, i) => /* @__PURE__ */ jsx3("i", { "data-on": i <= step }, x.id)) }),
-    /* @__PURE__ */ jsxs2("h2", { children: [
+  return /* @__PURE__ */ jsx4("div", { className: "matlas-setup", "data-testid": "setup", "data-step": S.id, children: /* @__PURE__ */ jsxs3("div", { children: [
+    /* @__PURE__ */ jsx4("h1", { children: first ? "Set up Memory Atlas" : "Customize Memory Atlas" }),
+    /* @__PURE__ */ jsx4("p", { children: first ? "Five short choices about what to map and how. Skip to take the defaults; Customize brings this back." : "Change what is mapped and how it is drawn." }),
+    /* @__PURE__ */ jsx4("div", { className: "matlas-steps", "aria-hidden": "true", children: SECTIONS.map((x, i) => /* @__PURE__ */ jsx4("i", { "data-on": i <= step }, x.id)) }),
+    /* @__PURE__ */ jsxs3("h2", { children: [
       step + 1,
       ". ",
       S.title
     ] }),
-    S.blurb ? /* @__PURE__ */ jsx3("p", { children: S.blurb }) : null,
+    S.blurb ? /* @__PURE__ */ jsx4("p", { children: S.blurb }) : null,
     S.body(draft, set),
-    /* @__PURE__ */ jsxs2("div", { className: "matlas-nav", children: [
-      first ? /* @__PURE__ */ jsx3(Button2, { variant: "ghost", size: "sm", "data-testid": "setup-skip", onClick: () => onDone({ ...settings, onboarded: true }), children: "Skip" }) : /* @__PURE__ */ jsx3(Button2, { variant: "ghost", size: "sm", "data-testid": "setup-cancel", onClick: onCancel, children: "Cancel" }),
-      /* @__PURE__ */ jsx3(Button2, { variant: "ghost", size: "sm", "data-testid": "setup-reset", onClick: () => {
+    /* @__PURE__ */ jsxs3("div", { className: "matlas-nav", children: [
+      first ? /* @__PURE__ */ jsx4(Button3, { variant: "ghost", size: "sm", "data-testid": "setup-skip", onClick: () => onDone({ ...settings, onboarded: true }), children: "Skip" }) : /* @__PURE__ */ jsx4(Button3, { variant: "ghost", size: "sm", "data-testid": "setup-cancel", onClick: onCancel, children: "Cancel" }),
+      /* @__PURE__ */ jsx4(Button3, { variant: "ghost", size: "sm", "data-testid": "setup-reset", onClick: () => {
         setDraft(normalize(null));
         setStep(0);
         onReset?.();
       }, children: "Reset to defaults" }),
-      /* @__PURE__ */ jsx3("span", { className: "grow" }),
-      step > 0 ? /* @__PURE__ */ jsx3(Button2, { variant: "outline", size: "sm", "data-testid": "setup-back", onClick: () => setStep(step - 1), children: "Back" }) : null,
-      last ? /* @__PURE__ */ jsx3(Button2, { size: "sm", "data-testid": "setup-done", onClick: () => onDone({ ...draft, onboarded: true }), children: "Show the map" }) : /* @__PURE__ */ jsx3(Button2, { size: "sm", "data-testid": "setup-next", onClick: () => setStep(step + 1), children: "Next" })
+      /* @__PURE__ */ jsx4("span", { className: "grow" }),
+      step > 0 ? /* @__PURE__ */ jsx4(Button3, { variant: "outline", size: "sm", "data-testid": "setup-back", onClick: () => setStep(step - 1), children: "Back" }) : null,
+      last ? /* @__PURE__ */ jsx4(Button3, { size: "sm", "data-testid": "setup-done", onClick: () => onDone({ ...draft, onboarded: true }), children: "Show the map" }) : /* @__PURE__ */ jsx4(Button3, { size: "sm", "data-testid": "setup-next", onClick: () => setStep(step + 1), children: "Next" })
     ] })
   ] }) });
 }
 function SettingsForm({ settings, onChange, onReset, onOpen }) {
   const set = (p) => onChange(normalize({ ...settings, ...p }));
-  return /* @__PURE__ */ jsxs2("div", { className: "matlas", style: { height: "auto", overflow: "visible" }, "data-testid": "settings-form", children: [
-    /* @__PURE__ */ jsx3("style", { children: CSS }),
-    /* @__PURE__ */ jsx3("div", { className: "matlas-setup", style: { padding: 0, overflow: "visible" }, children: /* @__PURE__ */ jsxs2("div", { children: [
-      SECTIONS.map((S) => /* @__PURE__ */ jsxs2("div", { children: [
-        /* @__PURE__ */ jsx3("h2", { children: S.title }),
-        S.blurb ? /* @__PURE__ */ jsx3("p", { children: S.blurb }) : null,
+  return /* @__PURE__ */ jsxs3("div", { className: "matlas", style: { height: "auto", overflow: "visible" }, "data-testid": "settings-form", children: [
+    /* @__PURE__ */ jsx4("style", { children: CSS }),
+    /* @__PURE__ */ jsx4("div", { className: "matlas-setup", style: { padding: 0, overflow: "visible" }, children: /* @__PURE__ */ jsxs3("div", { children: [
+      SECTIONS.map((S) => /* @__PURE__ */ jsxs3("div", { children: [
+        /* @__PURE__ */ jsx4("h2", { children: S.title }),
+        S.blurb ? /* @__PURE__ */ jsx4("p", { children: S.blurb }) : null,
         S.body(settings, set)
       ] }, S.id)),
-      /* @__PURE__ */ jsxs2("div", { className: "matlas-nav", children: [
-        /* @__PURE__ */ jsx3(Button2, { variant: "outline", size: "sm", "data-testid": "settings-reset", onClick: onReset, children: "Reset and run setup again" }),
-        /* @__PURE__ */ jsx3("span", { className: "grow" }),
-        /* @__PURE__ */ jsx3(Button2, { size: "sm", "data-testid": "settings-open", onClick: onOpen, children: "Open Memory Atlas" })
+      /* @__PURE__ */ jsxs3("div", { className: "matlas-nav", children: [
+        /* @__PURE__ */ jsx4(Button3, { variant: "outline", size: "sm", "data-testid": "settings-reset", onClick: onReset, children: "Reset and run setup again" }),
+        /* @__PURE__ */ jsx4("span", { className: "grow" }),
+        /* @__PURE__ */ jsx4(Button3, { size: "sm", "data-testid": "settings-open", onClick: onOpen, children: "Open Memory Atlas" })
       ] })
     ] }) })
   ] });
 }
 
 // src/ui/Page.jsx
-import { Fragment as Fragment3, jsx as jsx4, jsxs as jsxs3 } from "react/jsx-runtime";
+import { Fragment as Fragment3, jsx as jsx5, jsxs as jsxs4 } from "react/jsx-runtime";
 var REPLAY = { skills: "Watch it learn", sessions: "Replay", tools: "Replay", traces: "Replay" };
-function useData(path, every) {
-  const [st, set] = useState3({ path: null, data: null, error: null, at: 0 });
-  useEffect3(() => {
-    if (!path) return;
-    let on = true, timer = 0;
-    const load = () => rest(path).then((data) => on && set({ path, data, error: null, at: Date.now() }), (e) => on && set((s) => s.path === path && s.data ? s : { path, data: null, error: String(e?.message ?? e), at: Date.now() }));
-    load();
-    if (every > 0) timer = setInterval(() => {
-      if (!globalThis.document?.hidden) load();
-    }, every);
-    return () => {
-      on = false;
-      clearInterval(timer);
-    };
-  }, [path, every]);
-  return st.path === path ? st : { path, data: null, error: null, at: 0 };
-}
+var plural = (n, one, many) => `${fmtN(n)} ${n === 1 ? one : many}`;
+var BROUGHT = {
+  status: (d) => d?.hasStore ? plural(d.sessions ?? 0, "session", "sessions") + " stored" : "no session store",
+  skills: (d) => plural(d?.nodes?.length ?? 0, "skill or memory", "skills and memories"),
+  sessions: (d) => plural(d?.sessions?.length ?? 0, "session", "sessions"),
+  tools: (d) => plural(d?.tools?.length ?? 0, "tool", "tools"),
+  traces: (d) => plural(d?.events ?? 0, "event", "events")
+};
 function Page() {
   const { settings, setup } = useStore();
   const theme = useTheme?.() ?? {};
@@ -3286,7 +3468,29 @@ function Page() {
   const [same, setSame] = useState3(null);
   const api = useRef3(null), root = useRef3(null), sheet = useRef3(null), seen = useRef3({}), sig = useRef3({});
   const path = pathFor(id, settings, id === "traces" && traceOf ? { session: traceOf } : {});
-  const { data, error } = useData(setup || !settings.onboarded ? null : path, refreshMs(settings));
+  const on = !setup && settings.onboarded;
+  const { data, error, got, total: bytes } = useData(on ? path : null, refreshMs(settings));
+  const [again, setAgain] = useState3(0);
+  const stages = useMemo2(() => [
+    { id: "status", label: "Connect", path: "/status", count: BROUGHT.status },
+    ...shown.map((d) => ({ id: d.id, label: d.name, path: pathFor(d.id, settings), count: BROUGHT[d.id] }))
+  ], [settings]);
+  const boot = useStages(stages, on, id, again);
+  const [held, setHeld] = useState3(false);
+  useEffect4(() => {
+    if (boot.busy) {
+      setHeld(true);
+      return;
+    }
+    const t = setTimeout(() => setHeld(false), 1400);
+    return () => clearTimeout(t);
+  }, [boot.busy]);
+  const loading = on && (boot.busy || held);
+  const retry = () => {
+    load(path, { force: true }).catch(() => {
+    });
+    setAgain((n) => n + 1);
+  };
   const rings = settings.arrange[id].rings;
   const built = useMemo2(() => data ? buildView(id, data, settings) : null, [data, id, rings]);
   const lensId = built ? lensIdFor(built, settings, id, lensWant[id]) : "path";
@@ -3319,7 +3523,7 @@ function Page() {
     }
     return sinceOf(built, seen.current[id]);
   }, [built, id]);
-  useEffect3(() => {
+  useEffect4(() => {
     if (!built) return;
     const key = path + "|" + rings, was = sig.current[key];
     sig.current[key] = signature(built);
@@ -3334,7 +3538,7 @@ function Page() {
     return () => clearTimeout(t);
   }, [built]);
   const line = useMemo2(() => !built ? [] : id === "traces" && picked && built.byId.get(picked) ? built.bySession.get(built.byId.get(picked).sid) ?? [] : replayOrder(built), [built, id, replay ? null : picked]);
-  useEffect3(() => {
+  useEffect4(() => {
     if (!replay?.playing) return;
     const stepBy = Math.max(1, Math.ceil(line.length / 140)), ms = line.length < 80 ? 320 : 70;
     const t = setInterval(() => setReplay((r) => !r ? r : r.pos >= line.length ? { ...r, playing: false } : { ...r, pos: Math.min(line.length, r.pos + stepBy) }), ms);
@@ -3352,13 +3556,13 @@ function Page() {
   const chips = useMemo2(() => built && org ? legend(built, org) : [], [built, org]);
   const names = useMemo2(() => new Map((built?.items ?? []).map((t) => [t.id, t.name])), [built]);
   const kindOrg = useMemo2(() => built && id === "traces" ? orgFor(built, rings === "kind" ? "path" : "kind") : null, [built, id, rings]);
-  useEffect3(() => {
+  useEffect4(() => {
     const A = api.current;
     if (!A || !built) return;
     A.setLinks(item ? item.id : null, item ? built.related(item.id).filter((x) => built.byId.has(x)).map((x) => ({ id: x, w: 1 })) : []);
     if (item && !A.inView(item.id, 40)) A.focus(item.id, 500);
   }, [item, built]);
-  useEffect3(() => {
+  useEffect4(() => {
     if (root.current) {
       root.current.__atlas = api;
       root.current.__traces = (ids, sort) => {
@@ -3402,7 +3606,7 @@ function Page() {
   const at = replay && line.length ? line[Math.max(0, Math.min(line.length, replay.pos) - 1)] : null;
   let body;
   if (setup || !settings.onboarded) {
-    body = /* @__PURE__ */ jsx4(
+    body = /* @__PURE__ */ jsx5(
       Setup,
       {
         settings,
@@ -3419,68 +3623,70 @@ function Page() {
     );
   } else {
     const session = id === "traces" && item ? built.sessions.find((s) => s.id === item.sid) : null;
-    body = /* @__PURE__ */ jsxs3(Fragment3, { children: [
-      /* @__PURE__ */ jsxs3("div", { className: "matlas-bar", children: [
-        /* @__PURE__ */ jsx4("div", { className: "matlas-scroll", "data-testid": "datasets", children: /* @__PURE__ */ jsx4(SegmentedControl2, { sizing: "content", value: id, onChange: (v) => pickDataset(v), options: shown.map((d) => ({ id: d.id, label: d.name })) }) }),
-        /* @__PURE__ */ jsx4("span", { className: "matlas-count", "data-testid": "count", children: built ? litN === total ? built.adapter.count?.(built.items) ?? `${total} ${built.adapter.noun[total === 1 ? 0 : 1]}` : `${litN} of ${total}` : "" }),
-        /* @__PURE__ */ jsx4("span", { className: "grow" }),
-        built && total ? /* @__PURE__ */ jsx4(Button3, { variant: replay ? "secondary" : "outline", size: "sm", "data-testid": "replay", onClick: () => setReplay(replay ? null : { pos: 0, playing: true }), children: replay ? "Stop" : REPLAY[id] }) : null,
-        /* @__PURE__ */ jsx4(Button3, { variant: "outline", size: "sm", "data-testid": "customize", onClick: openSetup, children: "Customize" })
+    body = /* @__PURE__ */ jsxs4(Fragment3, { children: [
+      /* @__PURE__ */ jsxs4("div", { className: "matlas-bar", children: [
+        /* @__PURE__ */ jsx5("div", { className: "matlas-scroll", "data-testid": "datasets", children: /* @__PURE__ */ jsx5(SegmentedControl2, { sizing: "content", value: id, onChange: (v) => pickDataset(v), options: shown.map((d) => ({ id: d.id, label: d.name })) }) }),
+        /* @__PURE__ */ jsx5("span", { className: "matlas-count", "data-testid": "count", children: built ? litN === total ? built.adapter.count?.(built.items) ?? `${total} ${built.adapter.noun[total === 1 ? 0 : 1]}` : `${litN} of ${total}` : "" }),
+        /* @__PURE__ */ jsx5("span", { className: "grow" }),
+        built && total ? /* @__PURE__ */ jsx5(Button4, { variant: replay ? "secondary" : "outline", size: "sm", "data-testid": "replay", onClick: () => setReplay(replay ? null : { pos: 0, playing: true }), children: replay ? "Stop" : REPLAY[id] }) : null,
+        /* @__PURE__ */ jsx5(Button4, { variant: "outline", size: "sm", "data-testid": "customize", onClick: openSetup, children: "Customize" })
       ] }),
-      built ? /* @__PURE__ */ jsxs3("div", { className: "matlas-row", "data-testid": "sortrow", children: [
-        /* @__PURE__ */ jsx4("span", { className: "matlas-lab", children: "Sort" }),
-        /* @__PURE__ */ jsx4("div", { "data-testid": "sort", children: /* @__PURE__ */ jsx4(SegmentedControl2, { sizing: "content", value: lensId, onChange: pickSort, options: sorts(built).map((s) => ({ id: s.id, label: s.name })) }) }),
-        /* @__PURE__ */ jsx4("span", { className: "matlas-lab", "data-testid": "sort-legend", children: org?.lens?.legend ?? "" }),
-        id === "traces" && traceOf ? /* @__PURE__ */ jsx4("button", { className: "matlas-chip", "data-testid": "trace-all", onClick: () => pickDataset("traces"), children: "\u2190 Newest sessions" }) : null
+      built ? /* @__PURE__ */ jsxs4("div", { className: "matlas-row", "data-testid": "sortrow", children: [
+        /* @__PURE__ */ jsx5("span", { className: "matlas-lab", children: "Sort" }),
+        /* @__PURE__ */ jsx5("div", { "data-testid": "sort", children: /* @__PURE__ */ jsx5(SegmentedControl2, { sizing: "content", value: lensId, onChange: pickSort, options: sorts(built).map((s) => ({ id: s.id, label: s.name })) }) }),
+        /* @__PURE__ */ jsx5("span", { className: "matlas-lab", "data-testid": "sort-legend", children: org?.lens?.legend ?? "" }),
+        id === "traces" && traceOf ? /* @__PURE__ */ jsx5("button", { className: "matlas-chip", "data-testid": "trace-all", onClick: () => pickDataset("traces"), children: "\u2190 Newest sessions" }) : null
       ] }) : null,
-      built ? /* @__PURE__ */ jsxs3("div", { className: "matlas-row", "data-testid": "legend", children: [
-        chips.map((G) => /* @__PURE__ */ jsxs3("button", { className: "matlas-chip", "aria-pressed": groups.has(G.id), "data-group": G.id, title: G.ask, onClick: () => toggle(setGroups, G.id), children: [
-          /* @__PURE__ */ jsx4("i", { style: { background: mode === "dark" ? G.night : G.color } }),
+      built ? /* @__PURE__ */ jsxs4("div", { className: "matlas-row", "data-testid": "legend", children: [
+        chips.map((G) => /* @__PURE__ */ jsxs4("button", { className: "matlas-chip", "aria-pressed": groups.has(G.id), "data-group": G.id, title: G.ask, onClick: () => toggle(setGroups, G.id), children: [
+          /* @__PURE__ */ jsx5("i", { style: { background: mode === "dark" ? G.night : G.color } }),
           G.name,
-          /* @__PURE__ */ jsx4("small", { children: G.n })
+          /* @__PURE__ */ jsx5("small", { children: G.n })
         ] }, G.id)),
-        (built.pins ?? []).length || since.length ? /* @__PURE__ */ jsx4("span", { className: "matlas-sep" }) : null,
-        (built.pins ?? []).map((p) => /* @__PURE__ */ jsx4("button", { className: "matlas-chip", "aria-pressed": pins.has(p.id), "data-pin": p.id, onClick: () => toggle(setPins, p.id), children: p.label }, p.id)),
-        since.length ? /* @__PURE__ */ jsxs3("button", { className: "matlas-chip", "aria-pressed": sinceOn, "data-testid": "since", onClick: () => setSinceOn(!sinceOn), children: [
+        (built.pins ?? []).length || since.length ? /* @__PURE__ */ jsx5("span", { className: "matlas-sep" }) : null,
+        (built.pins ?? []).map((p) => /* @__PURE__ */ jsx5("button", { className: "matlas-chip", "aria-pressed": pins.has(p.id), "data-pin": p.id, onClick: () => toggle(setPins, p.id), children: p.label }, p.id)),
+        since.length ? /* @__PURE__ */ jsxs4("button", { className: "matlas-chip", "aria-pressed": sinceOn, "data-testid": "since", onClick: () => setSinceOn(!sinceOn), children: [
           since.length,
           " new since you last looked"
         ] }) : null,
-        same && id === "sessions" ? /* @__PURE__ */ jsxs3("button", { className: "matlas-chip", "aria-pressed": "true", "data-testid": "same", title: "Sessions with the same title", onClick: () => setSame(null), children: [
+        same && id === "sessions" ? /* @__PURE__ */ jsxs4("button", { className: "matlas-chip", "aria-pressed": "true", "data-testid": "same", title: "Sessions with the same title", onClick: () => setSame(null), children: [
           same.length,
           " runs of one task"
         ] }) : null,
-        groups.size || pins.size || sinceOn || same && id === "sessions" ? /* @__PURE__ */ jsx4("button", { className: "matlas-chip", "data-testid": "clear", onClick: () => {
+        groups.size || pins.size || sinceOn || same && id === "sessions" ? /* @__PURE__ */ jsx5("button", { className: "matlas-chip", "data-testid": "clear", onClick: () => {
           setGroups(/* @__PURE__ */ new Set());
           setPins(/* @__PURE__ */ new Set());
           setSinceOn(false);
           setSame(null);
         }, children: "Clear" }) : null
       ] }) : null,
-      /* @__PURE__ */ jsxs3("div", { className: "matlas-body", children: [
-        /* @__PURE__ */ jsx4(AtlasMap, { built, org, mode, layout: layout2, pulse: settings.pulse, lit, keep: reading && org ? org.byId[org.of(item)]?.name ?? null : null, apiRef: api, onTap, onHold, sheet }),
-        !built ? /* @__PURE__ */ jsx4("div", { className: "matlas-over", "data-testid": error ? "error" : "loading", children: /* @__PURE__ */ jsx4("div", { style: { textAlign: "center", maxWidth: 420, padding: 16 }, children: error ? /* @__PURE__ */ jsxs3(Fragment3, { children: [
-          /* @__PURE__ */ jsx4("div", { className: "matlas-title", children: "The map's data could not be read" }),
-          /* @__PURE__ */ jsxs3("p", { className: "matlas-note", children: [
+      /* @__PURE__ */ jsxs4("div", { className: "matlas-body", children: [
+        /* @__PURE__ */ jsx5(AtlasMap, { built, org, mode, layout: layout2, pulse: settings.pulse, lit, keep: reading && org ? org.byId[org.of(item)]?.name ?? null : null, apiRef: api, onTap, onHold, sheet }),
+        !built ? error ? /* @__PURE__ */ jsx5("div", { className: "matlas-over", "data-testid": "error", children: /* @__PURE__ */ jsxs4("div", { style: { textAlign: "center", maxWidth: 420, padding: 16 }, children: [
+          /* @__PURE__ */ jsx5("div", { className: "matlas-title", children: "The map's data could not be read" }),
+          /* @__PURE__ */ jsxs4("p", { className: "matlas-note", children: [
             "Memory Atlas reads through its own local backend. Enable it with ",
-            /* @__PURE__ */ jsx4("code", { children: "hermes plugins enable memory-atlas" }),
+            /* @__PURE__ */ jsx5("code", { children: "hermes plugins enable memory-atlas" }),
             ", then restart Hermes."
           ] }),
-          /* @__PURE__ */ jsx4("p", { className: "matlas-note", children: error })
-        ] }) : /* @__PURE__ */ jsx4("p", { className: "matlas-note", children: "Reading\u2026" }) }) }) : !total ? /* @__PURE__ */ jsx4("div", { className: "matlas-over", "data-testid": "empty", children: /* @__PURE__ */ jsxs3("div", { style: { textAlign: "center", maxWidth: 420, padding: 16 }, children: [
-          /* @__PURE__ */ jsx4("div", { className: "matlas-title", children: "Nothing here yet" }),
-          /* @__PURE__ */ jsx4("p", { className: "matlas-note", children: id === "skills" ? "This profile has no skills or memories yet." : "No sessions in this time window. Widen it in Customize." })
+          /* @__PURE__ */ jsx5("p", { className: "matlas-note", "data-testid": "error-text", children: error }),
+          /* @__PURE__ */ jsx5("div", { className: "matlas-acts", style: { justifyContent: "center" }, children: /* @__PURE__ */ jsx5(Button4, { size: "sm", variant: "outline", "data-testid": "retry", onClick: retry, children: "Try again" }) })
+        ] }) }) : /* @__PURE__ */ jsx5("div", { className: "matlas-over", "data-testid": "loading", children: loading ? /* @__PURE__ */ jsx5(LoadPanel, { boot, onRetry: retry }) : /* @__PURE__ */ jsx5(Reading, { got, total: bytes }) }) : !total ? /* @__PURE__ */ jsx5("div", { className: "matlas-over", "data-testid": "empty", children: /* @__PURE__ */ jsxs4("div", { style: { textAlign: "center", maxWidth: 420, padding: 16 }, children: [
+          /* @__PURE__ */ jsx5("div", { className: "matlas-title", children: "Nothing here yet" }),
+          /* @__PURE__ */ jsx5("p", { className: "matlas-note", children: id === "skills" ? "This profile has no skills or memories yet." : "No sessions in this time window. Widen it in Customize." })
         ] }) }) : null,
-        replay ? /* @__PURE__ */ jsxs3("div", { className: "matlas-play", "data-testid": "player", style: item || session ? { right: "auto", width: "min(60%, 520px)" } : null, children: [
-          /* @__PURE__ */ jsx4(Button3, { variant: "ghost", size: "sm", "data-testid": "play", onClick: () => setReplay((r) => ({ pos: r.pos >= line.length ? 0 : r.pos, playing: !r.playing })), children: replay.playing ? "Pause" : "Play" }),
-          /* @__PURE__ */ jsx4("input", { type: "range", min: 0, max: line.length, value: replay.pos, "aria-label": "Replay position", onChange: (e) => setReplay({ pos: Number(e.target.value), playing: false }) }),
-          /* @__PURE__ */ jsxs3("span", { "data-testid": "play-at", children: [
+        built && loading ? /* @__PURE__ */ jsx5(LoadStrip, { boot }) : null,
+        replay ? /* @__PURE__ */ jsxs4("div", { className: "matlas-play", "data-testid": "player", style: item || session ? { right: "auto", width: "min(60%, 520px)" } : null, children: [
+          /* @__PURE__ */ jsx5(Button4, { variant: "ghost", size: "sm", "data-testid": "play", onClick: () => setReplay((r) => ({ pos: r.pos >= line.length ? 0 : r.pos, playing: !r.playing })), children: replay.playing ? "Pause" : "Play" }),
+          /* @__PURE__ */ jsx5("input", { type: "range", min: 0, max: line.length, value: replay.pos, "aria-label": "Replay position", onChange: (e) => setReplay({ pos: Number(e.target.value), playing: false }) }),
+          /* @__PURE__ */ jsxs4("span", { "data-testid": "play-at", children: [
             replay.pos,
             "/",
             line.length,
             at ? ` \xB7 ${id === "traces" ? at.name : fmtDate(at.born)}` : ""
           ] })
         ] }) : null,
-        session ? /* @__PURE__ */ jsx4(
+        session ? /* @__PURE__ */ jsx5(
           Timeline,
           {
             session,
@@ -3497,10 +3703,10 @@ function Page() {
             },
             card: built.card(item)
           }
-        ) : item ? /* @__PURE__ */ jsx4(Card, { card: built.card(item), item, datasetId: id, names, sheet, onClose: () => setPicked(null), onPick: setPicked, onOpenSession: openSession, onTrace: showTrace, onSame: setSame }) : null
+        ) : item ? /* @__PURE__ */ jsx5(Card, { card: built.card(item), item, datasetId: id, names, sheet, onClose: () => setPicked(null), onPick: setPicked, onOpenSession: openSession, onTrace: showTrace, onSame: setSame }) : null
       ] }),
-      /* @__PURE__ */ jsxs3("div", { className: "matlas-foot", "data-testid": "foot", children: [
-        /* @__PURE__ */ jsx4("span", { className: "grow", children: live ? /* @__PURE__ */ jsxs3("span", { className: "matlas-live", "data-testid": "live", children: [
+      /* @__PURE__ */ jsxs4("div", { className: "matlas-foot", "data-testid": "foot", children: [
+        /* @__PURE__ */ jsx5("span", { className: "grow", children: live ? /* @__PURE__ */ jsxs4("span", { className: "matlas-live", "data-testid": "live", children: [
           "\u25CF ",
           live.name,
           live.n > 1 ? ` and ${live.n - 1} more` : "",
@@ -3512,11 +3718,11 @@ function Page() {
           id !== "skills" && id !== "sessions" ? settings.previews === true ? "text previews on" : settings.previews === "results" && id === "traces" ? "tool result previews only" : settings.previews === "failures" && id === "traces" ? "failed tool results shown, other text off" : "text previews off" : null,
           "hold a dot to read it"
         ].filter(Boolean).join(" \xB7 ") : "" }),
-        /* @__PURE__ */ jsx4("span", { children: built && data ? `read ${fmtTime(Date.now() / 1e3)}` : "" })
+        /* @__PURE__ */ jsx5("span", { children: built && data ? `read ${fmtTime(Date.now() / 1e3)}` : "" })
       ] }),
-      peekItem ? /* @__PURE__ */ jsxs3("div", { className: "matlas-peek", "data-testid": "peek", style: { left: peek.x, top: peek.y }, children: [
-        /* @__PURE__ */ jsx4("b", { children: peekItem.name }),
-        /* @__PURE__ */ jsxs3("span", { children: [
+      peekItem ? /* @__PURE__ */ jsxs4("div", { className: "matlas-peek", "data-testid": "peek", style: { left: peek.x, top: peek.y }, children: [
+        /* @__PURE__ */ jsx5("b", { children: peekItem.name }),
+        /* @__PURE__ */ jsxs4("span", { children: [
           built.card(peekItem).kicker,
           " \xB7 ",
           peekItem.sub
@@ -3524,7 +3730,7 @@ function Page() {
       ] }) : null
     ] });
   }
-  return /* @__PURE__ */ jsxs3(
+  return /* @__PURE__ */ jsxs4(
     "div",
     {
       className: "matlas",
@@ -3541,8 +3747,9 @@ function Page() {
       "data-path": path,
       "data-pulse": settings.pulse ? "on" : "off",
       "data-ready": built ? "1" : "0",
+      "data-loaded": `${boot.done}/${boot.total}`,
       children: [
-        /* @__PURE__ */ jsx4("style", { children: CSS }),
+        /* @__PURE__ */ jsx5("style", { children: CSS }),
         body
       ]
     }
@@ -3550,12 +3757,12 @@ function Page() {
 }
 
 // src/plugin.jsx
-import { jsx as jsx5 } from "react/jsx-runtime";
+import { jsx as jsx6 } from "react/jsx-runtime";
 var ROUTE = "/memory-atlas";
 var go = () => sdk.host?.navigate?.(ROUTE);
 function SettingsPage() {
   const { settings } = useStore();
-  return /* @__PURE__ */ jsx5(SettingsForm, { settings, onChange: saveSettings, onReset: () => {
+  return /* @__PURE__ */ jsx6(SettingsForm, { settings, onChange: saveSettings, onReset: () => {
     resetSettings();
     openSetup();
     go();
@@ -3570,7 +3777,7 @@ var plugin_default = {
     loadFonts();
     ctx2.onDispose?.(unloadFonts);
     for (const c of [
-      { id: "page", area: sdk.ROUTES_AREA, data: { path: ROUTE }, render: () => /* @__PURE__ */ jsx5(Page, {}) },
+      { id: "page", area: sdk.ROUTES_AREA, data: { path: ROUTE }, render: () => /* @__PURE__ */ jsx6(Page, {}) },
       { id: "nav", area: sdk.SIDEBAR_NAV_AREA, data: { path: ROUTE, label: "Memory Atlas", codicon: "compass" } },
       { id: "open", area: sdk.PALETTE_AREA, data: { id: "memory-atlas.open", label: "Open Memory Atlas", keywords: ["memory", "atlas", "skills", "sessions", "tools", "traces", "map"], run: go } },
       { id: "customize", area: sdk.PALETTE_AREA, data: { id: "memory-atlas.customize", label: "Memory Atlas: Customize", keywords: ["memory", "atlas", "setup", "onboarding", "settings"], run: () => {
@@ -3578,7 +3785,7 @@ var plugin_default = {
         go();
       } } }
     ]) ctx2.register(c);
-    const page = { id: "settings", title: "Memory Atlas", icon: "compass", render: () => /* @__PURE__ */ jsx5(SettingsPage, {}) };
+    const page = { id: "settings", title: "Memory Atlas", icon: "compass", render: () => /* @__PURE__ */ jsx6(SettingsPage, {}) };
     if (ctx2.registerSettingsPage) ctx2.registerSettingsPage(page);
     else if (typeof sdk.SETTINGS_PLUGINS_AREA === "string") ctx2.register({ area: sdk.SETTINGS_PLUGINS_AREA, id: page.id, title: page.title, render: page.render, data: { icon: page.icon } });
   }

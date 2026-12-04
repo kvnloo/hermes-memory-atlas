@@ -170,8 +170,7 @@ def test_store_is_opened_read_only():
         raise AssertionError("write went through")
     except Exception as e:
         assert "readonly" in str(e).lower() or "read-only" in str(e).lower() or "query_only" in str(e).lower(), e
-    finally:
-        con.close()
+    # the connection is the plugin's held one (shared by every route), so it is not closed here
 
 
 def test_missing_store_is_an_empty_answer_not_an_error():

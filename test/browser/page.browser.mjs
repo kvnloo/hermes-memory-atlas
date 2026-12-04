@@ -14,13 +14,15 @@ const H = await startHarness().catch(async (e) => { await browser.close(); throw
 const errors = [];
 let passed = 0;
 const step = async (name, fn) => { try { await fn(); passed++; console.log("ok   " + name); } catch (e) { console.log("FAIL " + name + "\n" + (e?.stack ?? e)); throw e; } };
-const open = async (viewport) => {
+const open = async (viewport, query = "") => {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, hasTouch: viewport.width < 500 });
   const page = await ctx.newPage();
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(H.url + "/");
-  return { ctx, page, $: page$(page) };
+  const asked = []; // every request to the plugin backend, in order
+  page.on("request", (r) => { const u = r.url(); if (u.includes("/api/plugins/memory-atlas/")) asked.push(u.split("/api/plugins/memory-atlas")[1]); });
+  await page.goto(H.url + "/" + query);
+  return { ctx, page, $: page$(page), asked };
 };
 const shot = (page, name) => (SHOTS ? page.screenshot({ path: join(media, name) }) : null);
 const tid = (id) => `[data-testid="${id}"]`;
@@ -359,6 +361,78 @@ try {
     await page.click(tid("theme"));
   });
   await ctx.close();
+
+  // ---------------- the first load, slowed down so it can be watched ----------------
+  const L = await open({ width: 1280, height: 800 }, "?slow=350");
+  await step("loading bar: appears, walks the steps in order with counts, the map paints before the last one, then it hides", async () => {
+    await L.page.waitForSelector(tid("setup-skip"));
+    await L.page.click(tid("setup-skip"));
+    await L.page.waitForSelector(tid("loading") + " " + tid("progress"));
+    assert.equal(await L.page.locator(tid("loading") + " " + tid("stage")).count(), 5, "connect + four data sets");
+    assert.equal(await L.page.locator(tid("bar")).first().getAttribute("role"), "progressbar");
+    await shot(L.page, "loading.png");
+    // sample the bar until it is gone: steps done, the bar's value, whether the map is drawn yet
+    const seen = await L.page.evaluate(async (sel) => {
+      const out = [];
+      for (let i = 0; i < 600; i++) {
+        const p = document.querySelector('[data-testid="progress"]'), r = document.querySelector(sel);
+        if (!p && out.length) break;
+        if (p) out.push({ done: Number(p.dataset.done), now: Number(p.querySelector('[role="progressbar"]').getAttribute("aria-valuenow")), ready: r.dataset.ready, stage: p.dataset.stage, compact: p.dataset.compact === "1" });
+        await new Promise((f) => setTimeout(f, 25));
+      }
+      return out;
+    }, L.$.rootSel);
+    const done = seen.map((s) => s.done), now = seen.map((s) => s.now);
+    assert.deepEqual(done, [...done].sort((a, b) => a - b), "steps only go forward: " + done);
+    assert.deepEqual(now, [...now].sort((a, b) => a - b), "the bar only goes forward: " + now);
+    assert.deepEqual([...new Set(done)].filter((d) => d > 0 && d < 5).length >= 3, true, "the steps were seen one by one: " + [...new Set(done)]);
+    assert.equal(done.at(-1), 5); assert.equal(now.at(-1), 100);
+    const order = ["status", "skills", "sessions", "tools", "traces"], walked = [...new Set(seen.map((s) => s.stage).filter(Boolean))];
+    assert.deepEqual(walked, order.slice(order.length - walked.length), "the steps run in the listed order: " + walked);
+    assert.ok(walked.length >= 4, "most steps were seen in flight: " + walked);
+    const first = seen.find((s) => s.ready === "1");
+    assert.ok(first && first.done <= 2 && first.compact, "the map is drawn after the first data set, while the rest still load: " + JSON.stringify(first));
+    assert.equal(await L.page.locator(tid("progress")).count(), 0, "the bar is gone when the load is over");
+    assert.equal(await L.$.attr("loaded"), "5/5");
+    await shot(L.page, "loaded.png");
+  });
+  await step("no request is sent twice: the other data sets were fetched behind the first, and switching reuses them", async () => {
+    const before = [...L.asked];
+    assert.equal(new Set(before).size, before.length, "duplicates in the first load: " + before);
+    assert.equal(before.length, 5, "status + four data sets: " + before);
+    for (const id of ["sessions", "tools", "traces", "skills", "sessions"]) { await L.$.dataset(id); assert.ok((await num(L.$, "count")) > 0); }
+    assert.deepEqual(L.asked, before, "a view switch asks the backend nothing");
+    assert.equal(await L.page.locator(tid("progress")).count(), 0);
+  });
+  await step("the side panel shows a skeleton while a card's text is on its way", async () => {
+    await L.$.dataset("skills");
+    const d = await L.$.dot(5);
+    await L.page.mouse.click(d.x, d.y);
+    await L.page.waitForSelector(tid("card") + " " + tid("skeleton"), { timeout: 3000 });
+    await L.page.waitForSelector(tid("card-text"), { timeout: 5000 });
+    assert.equal(await L.page.locator(tid("card") + " " + tid("skeleton")).count(), 0);
+    const n = L.asked.length;
+    await L.page.click(tid("card-close")); await L.page.mouse.click(d.x, d.y);
+    await L.page.waitForSelector(tid("card-text"));
+    assert.equal(L.asked.length, n, "the same card again reads nothing");
+  });
+  await L.ctx.close();
+
+  const E = await open({ width: 1280, height: 800 });
+  await step("a backend that cannot be reached: the error is shown with Try again, which loads the map", async () => {
+    await E.page.route("**/api/plugins/memory-atlas/**", (r) => r.abort());
+    await E.page.waitForSelector(tid("setup-skip"));
+    await E.page.click(tid("setup-skip"));
+    await E.page.waitForSelector(tid("error"));
+    assert.ok((await E.page.textContent(tid("error-text"))).length > 3);
+    await E.page.unroute("**/api/plugins/memory-atlas/**");
+    await E.page.click(tid("error") + " " + tid("retry"));
+    await E.$.ready();
+    await E.page.waitForFunction((s) => document.querySelector(s).dataset.loaded === "5/5", E.$.rootSel);
+    assert.ok((await num(E.$, "count")) > 0);
+  });
+  await E.ctx.close();
+  errors.splice(0, errors.length, ...errors.filter((e) => !/ERR_FAILED|Failed to load resource/.test(e))); // the aborted requests of the step above
 
   // ---------------- phone width, 390 ----------------
   const m = await open({ width: 390, height: 844 });

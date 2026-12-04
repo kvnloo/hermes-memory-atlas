@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import plugin from "../src/plugin.jsx";
 import { host, setMode } from "./sdk-stub.jsx";
-import { staticRest } from "./static-shim.js";
+import { staticRest, readJson } from "./static-shim.js";
+
+const SLOW = Math.min(5000, Math.max(0, Number(new URLSearchParams(location.search).get("slow")) || 0));
 
 // Static demo: no backend. ?static=1 or a build with --static answers every request from data/*.json.
 const STATIC = (typeof __STATIC__ !== "undefined" && __STATIC__) || new URLSearchParams(location.search).get("static") === "1";
@@ -19,7 +21,12 @@ const ctx = {
     set: (k, v) => localStorage.setItem(KEY + k, JSON.stringify(v)),
     remove: (k) => localStorage.removeItem(KEY + k),
   },
-  rest: async (path) => { if (STATIC) return staticRest(path); const r = await fetch("/api/plugins/memory-atlas" + path); if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json(); },
+  rest: (path) => ctx.restStream(path, null),
+  // the same request, read in pieces: onProgress(bytes so far, total or 0). ?slow=<ms> delays each request, to see the loading bar.
+  restStream: async (path, onProgress) => {
+    if (SLOW) await new Promise((f) => setTimeout(f, SLOW));
+    return STATIC ? staticRest(path, onProgress) : readJson(await fetch("/api/plugins/memory-atlas" + path), onProgress);
+  },
   register: (c) => { (c.area === "routes" ? reg.routes : c.area === "sidebar.nav" ? reg.nav : c.area === "palette" ? reg.palette : reg.settings).push(c); },
   registerMany: (list) => list.forEach(ctx.register),
   registerSettingsPage: (p) => reg.settings.push(p),

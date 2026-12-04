@@ -12,19 +12,33 @@ with SQLite ``mode=ro``; nothing here writes, calls the network, or reads creden
 
 Message text is never returned unless the caller passes previews=1 (the onboarding opt-in), and then
 only as short truncated previews. Session titles are metadata and always returned.
+
+How it stays fast (measurements and the reasoning are in PERF.md):
+  * one held read-only connection, behind a lock, instead of one per request
+  * every response is cached in process, serialised once, and keyed on what it was built from: the session
+    store's file stamps + SQLite's data_version, the skill tree's file stamps, .usage.json and the memory files.
+    Nothing is served past a change, and nothing is recomputed without one (no time-to-live guessing)
+  * ETag / If-None-Match: an unchanged data set answers 304 with no body; larger bodies are stored gzipped too
+  * each skill file is read once per change; /tools and /traces read only the columns and rows they use
 """
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import json
+import os
 import re
 import sqlite3
+import threading
 import time
+from collections import OrderedDict
+from contextlib import contextmanager
+from heapq import heappush, heappushpop
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Iterator, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from hermes_constants import get_hermes_home
 
@@ -43,6 +57,9 @@ SKILL_TEXT_CHARS = 24_000
 MAX_SKILLS = 4000
 AGENT_SOURCES = ("subagent", "delegate", "delegation", "child")
 CRON_SOURCES = ("cron", "scheduler", "schedule")
+CACHE_ENTRIES = 48           # cached responses kept (least recently used goes first)
+CACHE_BYTES = 48 << 20       # ... and their total size
+GZIP_MIN = 1024              # bodies at least this long are also kept gzipped
 
 
 # --- the session store, read-only ------------------------------------------------------------
@@ -58,21 +75,273 @@ def _db_uri(path: Path) -> str:
     return Path(path).resolve().as_uri() + "?mode=ro"
 
 
+class _Store:
+    """The one held connection to state.db: read-only, shared by the worker threads behind a lock.
+
+    Opening a connection per request cost more than most of the queries (open + schema parse + two table_info
+    calls). SQLite serialises readers of one connection anyway, and every answer is cached, so one is enough.
+    No mmap: another process truncating the file (a VACUUM) under a mapping would crash the host app.
+    """
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.key: Any = None
+        self.con: Optional[sqlite3.Connection] = None
+        self.cols: dict[str, set[str]] = {}
+        self.schema: Any = None
+
+    def close(self) -> None:
+        with self.lock:
+            if self.con is not None:
+                try:
+                    self.con.close()
+                except sqlite3.Error:
+                    pass
+            self.key, self.con, self.cols, self.schema = None, None, {}, None
+
+    def open(self) -> Optional[sqlite3.Connection]:
+        path = get_hermes_home() / "state.db"
+        try:
+            st = path.stat()
+        except OSError:
+            self.close()
+            return None
+        key = (str(path), st.st_dev, st.st_ino)
+        if self.con is None or self.key != key:  # first use, another home, or the file was replaced
+            self.close()
+            con = sqlite3.connect(_db_uri(path), uri=True, timeout=2.0, check_same_thread=False)
+            con.row_factory = sqlite3.Row
+            con.execute("PRAGMA query_only = ON")
+            con.execute("PRAGMA cache_size = -16384")  # 16 MB of pages stay in this process between requests
+            con.execute("PRAGMA temp_store = MEMORY")
+            self.key, self.con = key, con
+        return self.con
+
+    def version(self) -> Any:
+        """SQLite's own change counter for this connection: it moves when any other connection commits."""
+        with self.lock:
+            try:
+                con = self.open()
+                return None if con is None else con.execute("PRAGMA data_version").fetchone()[0]
+            except sqlite3.Error:
+                self.close()
+                return None
+
+
+_STORE = _Store()
+
+
+@contextmanager
+def _db() -> Iterator[Optional[sqlite3.Connection]]:
+    """The held connection (None when this home has no state.db). It is not closed after use."""
+    with _STORE.lock:
+        try:
+            yield _STORE.open()
+        except sqlite3.Error:
+            _STORE.close()  # a damaged or swapped file: start clean on the next request
+            raise
+
+
 def _connect() -> Optional[sqlite3.Connection]:
-    path = get_hermes_home() / "state.db"
-    if not path.exists():
-        return None
-    con = sqlite3.connect(_db_uri(path), uri=True, timeout=2.0, check_same_thread=False)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA query_only = ON")
-    return con
+    with _STORE.lock:
+        return _STORE.open()
 
 
 def _cols(con: sqlite3.Connection, table: str) -> set[str]:
+    """Column names of a table, remembered until the schema changes (PRAGMA schema_version)."""
     try:
-        return {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        ver = con.execute("PRAGMA schema_version").fetchone()[0]
+        if ver != _STORE.schema:
+            _STORE.schema, _STORE.cols = ver, {}
+        if table not in _STORE.cols:
+            _STORE.cols[table] = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        return _STORE.cols[table]
     except sqlite3.Error:
         return set()
+
+
+# --- what a response was built from, and the cache keyed on it ----------------------------------
+
+def _stamp(path: Path) -> Any:
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return None
+
+
+def _sig_db() -> Any:
+    """The session store's state: file stamps of state.db and its WAL, plus SQLite's data_version."""
+    db = get_hermes_home() / "state.db"
+    return (_stamp(db), _stamp(db.with_name("state.db-wal")), _STORE.version())
+
+
+class _Tree:
+    """The skill files of the home and a stamp of them. Finding them is a walk of the tree, so a walk is reused
+    for a moment: at most 20x as long as the walk itself took (and never more than 2 s), which keeps checking the
+    tree under 5% of the time however many skills there are. Everything else is checked on every request."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.home: Any = None
+        self.at = self.hold = 0.0
+        self.files: list[Path] = []
+        self.sig: Any = None
+
+    def read(self) -> tuple[list[Path], Any]:
+        home = get_hermes_home()
+        with self.lock:
+            now = time.monotonic()
+            if self.home != home or now - self.at >= self.hold:
+                t0 = time.perf_counter()
+                root = home / "skills"
+                files = sorted(root.rglob("SKILL.md")) if root.is_dir() else []
+                files = [md for md in files if not any(p.startswith(".") for p in md.relative_to(root).parts)]
+                self.files, self.sig = files, hashlib.blake2s(repr([(str(md), _stamp(md)) for md in files]).encode(), digest_size=8).hexdigest()
+                self.home, self.at, self.hold = home, time.monotonic(), min(2.0, 20 * (time.perf_counter() - t0))
+            return self.files, self.sig
+
+
+_TREE = _Tree()
+
+
+def _sig_skills() -> Any:
+    home = get_hermes_home()
+    return (_TREE.read()[1], _stamp(home / "skills" / ".usage.json"), _stamp(home / "memories" / "MEMORY.md"), _stamp(home / "memories" / "USER.md"))
+
+
+_SIGS: dict[str, Callable[[], Any]] = {"db": _sig_db, "skills": _sig_skills}
+_HINT = threading.local()  # set by a windowed query: the moment its answer stops being right with no data change
+
+
+def _valid_until(days: int, oldest: Any) -> None:
+    """A "last N days" answer changes by itself when its oldest session leaves the window: remember when."""
+    if days > 0 and oldest:
+        _HINT.until = min(getattr(_HINT, "until", float("inf")), float(oldest) + days * DAY)
+
+
+class _Entry:
+    __slots__ = ("sig", "until", "body", "gz", "etag", "ms")
+
+    def __init__(self, sig: Any, until: float, body: bytes, ms: float) -> None:
+        self.sig, self.until, self.body, self.ms = sig, until, body, ms
+        self.gz = gzip.compress(body, 6, mtime=0) if len(body) >= GZIP_MIN else None
+        self.etag = '"' + hashlib.blake2s(body, digest_size=10).hexdigest() + '"'
+
+    @property
+    def size(self) -> int:
+        return len(self.body) + len(self.gz or b"")
+
+
+class _Cache:
+    """Responses by (route, parameters), least recently used out first.
+
+    The key space is small (five routes x the few settings the page can send) and a data change makes every
+    entry of a source stale at once, so there is no frequency signal for a cleverer policy to use: the bound is
+    only a memory guard, and an ordered dict gives O(1) get, put and evict.
+    """
+
+    def __init__(self, entries: int, size: int) -> None:
+        self.max, self.max_bytes, self.bytes = entries, size, 0
+        self.d: "OrderedDict[Any, _Entry]" = OrderedDict()
+        self.lock = threading.Lock()
+        self.flights: dict[Any, threading.Lock] = {}
+        self.hits = self.misses = 0
+
+    def get(self, key: Any, sig: Any) -> Optional[_Entry]:
+        with self.lock:
+            e = self.d.get(key)
+            if e is None or e.sig != sig or time.time() >= e.until:
+                return None
+            self.d.move_to_end(key)
+            return e
+
+    def put(self, key: Any, e: _Entry) -> None:
+        with self.lock:
+            old = self.d.pop(key, None)
+            self.bytes += e.size - (old.size if old else 0)
+            self.d[key] = e
+            while self.d and (len(self.d) > self.max or self.bytes > self.max_bytes) and next(iter(self.d)) != key:
+                self.bytes -= self.d.popitem(last=False)[1].size
+
+    def flight(self, key: Any) -> threading.Lock:
+        """One lock per key: the same request arriving twice at once is computed once (the second waits, then hits)."""
+        with self.lock:
+            return self.flights.setdefault(key, threading.Lock())
+
+    def clear(self) -> None:
+        with self.lock:
+            self.d.clear()
+            self.bytes = 0
+
+
+_CACHE = _Cache(CACHE_ENTRIES, CACHE_BYTES)
+
+
+def _entry(key: tuple, deps: tuple[str, ...], compute: Callable[[], Any]) -> tuple[_Entry, bool]:
+    """The cached response for a key if what it was built from is unchanged, else a freshly computed one."""
+    sig = (str(get_hermes_home()), *(_SIGS[d]() for d in deps))
+    e = _CACHE.get(key, sig)
+    if e is not None:
+        _CACHE.hits += 1
+        return e, True
+    with _CACHE.flight(key):
+        e = _CACHE.get(key, sig)
+        if e is not None:
+            _CACHE.hits += 1
+            return e, True
+        _HINT.until = float("inf")
+        t0 = time.perf_counter()
+        payload = compute()
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        e = _Entry(sig, _HINT.until, body, (time.perf_counter() - t0) * 1000)
+        _CACHE.put(key, e)
+        _CACHE.misses += 1
+        return e, False
+
+
+def _respond(request: Optional[Request], key: tuple, deps: tuple[str, ...], compute: Callable[[], Any]) -> Response:
+    t0 = time.perf_counter()
+    e, hit = _entry(key, deps, compute)
+    headers = {"ETag": e.etag, "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding",
+               "Server-Timing": f'atlas;dur={(time.perf_counter() - t0) * 1000:.1f};desc="{"hit" if hit else "miss"}"', "X-Body-Bytes": str(len(e.body))}
+    h = request.headers if request is not None else {}
+    if e.etag in (h.get("if-none-match") or ""):
+        return Response(status_code=304, headers=headers)
+    if e.gz is not None and "gzip" in (h.get("accept-encoding") or ""):
+        return Response(content=e.gz, media_type="application/json", headers={**headers, "Content-Encoding": "gzip"})
+    return Response(content=e.body, media_type="application/json", headers=headers)
+
+
+_WARM = threading.Event()
+
+
+def warm(everything: bool = False) -> None:
+    """Build the answers a first page load asks for, off the request path. The first request starts this in the
+    background for /status and /graph (the graph's first build imports the learning-graph builder, which is slow
+    once); scripts/serve.py calls it with everything=True at start-up."""
+    jobs: list[tuple[tuple, tuple[str, ...], Callable[[], Any]]] = [(("status",), ("db", "skills"), _status), (("graph",), ("skills",), _graph)]
+    if everything:
+        for days in (30, 0):
+            jobs += [(("sessions", days, "", 5000, 0), ("db",), lambda d=days: _sessions(d, "", 5000, 0)),
+                     (("tools", days, "", 400, False, 8), ("db",), lambda d=days: _tools(d, "", 400, False, 8)),
+                     (("traces", "", 12, days, "", False, 400, False), ("db",), lambda d=days: _traces("", 12, d, "", False, 400, False))]
+    for key, deps, fn in jobs:
+        try:
+            _entry(key, deps, fn)
+        except Exception:
+            pass  # warming is best effort: the request path reports the real error
+
+
+def _warm_once() -> None:
+    if not _WARM.is_set():
+        _WARM.set()
+        threading.Thread(target=warm, name="memory-atlas-warm", daemon=True).start()
+
+
+async def _serve(request: Request, key: tuple, deps: tuple[str, ...], compute: Callable[[], Any]) -> Response:
+    _warm_once()
+    return await asyncio.to_thread(_respond, request, key, deps, compute)
 
 
 def _clamp(v: Any, lo: int, hi: int, default: int) -> int:
@@ -108,8 +377,11 @@ def _pick(cols: set[str], name: str, default: str = "NULL") -> str:
     return name if name in cols else f"{default} AS {name}"
 
 
+_WS = re.compile(r"\s+")
+
+
 def _clip(text: Any, n: int) -> str:
-    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    s = _WS.sub(" ", str(text or "")).strip()
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
@@ -164,7 +436,20 @@ def _arg_summary(args: Any, previews: bool) -> dict[str, Any]:
     return out
 
 
+_TOOLSETS: dict[str, str] = {}
+
+
 def _toolset_of(name: str) -> str:
+    """The tool's toolset, remembered per name (a tool does not change toolset while the app runs)."""
+    got = _TOOLSETS.get(name)
+    if got is None:
+        if len(_TOOLSETS) > 20_000:
+            _TOOLSETS.clear()
+        got = _TOOLSETS[name] = _toolset_lookup(name)
+    return got
+
+
+def _toolset_lookup(name: str) -> str:
     """The tool's toolset from the public tool registry; a name-shaped guess when it is not registered."""
     try:
         from tools.registry import registry  # public plugin API
@@ -186,24 +471,21 @@ def _status() -> dict[str, Any]:
     home = get_hermes_home()
     out: dict[str, Any] = {"ok": True, "version": VERSION, "sessions": 0, "messages": None, "hasStore": False,
                            "hasSkills": (home / "skills").is_dir(), "hasMemories": (home / "memories").is_dir()}
-    con = _connect()
-    if con is None:
-        return out
     try:
-        out["hasStore"] = True
-        out["sessions"] = con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
-        row = con.execute("SELECT MIN(started_at), MAX(started_at) FROM sessions").fetchone()
-        out["first"], out["last"] = row[0], row[1]
+        with _db() as con:
+            if con is None:
+                return out
+            # one pass over the started_at index answers all three
+            row = con.execute("SELECT COUNT(*), MIN(started_at), MAX(started_at) FROM sessions").fetchone()
+            out["hasStore"], out["sessions"], out["first"], out["last"] = True, row[0], row[1], row[2]
     except sqlite3.Error as e:
         out["hasStore"], out["error"] = False, type(e).__name__
-    finally:
-        con.close()
     return out
 
 
 @router.get("/status")
-async def status():
-    return await asyncio.to_thread(_status)
+async def status(request: Request):
+    return await _serve(request, ("status",), ("db", "skills"), _status)
 
 
 # --- /graph and /node: skills + memories ------------------------------------------------------
@@ -218,18 +500,30 @@ def _frontmatter(text: str) -> dict[str, str]:
     return out
 
 
+_FM: dict[str, tuple[Any, dict[str, str]]] = {}  # SKILL.md path -> (file stamp, frontmatter): a file is read once per change
+
+
+def _front(md: Path) -> Optional[dict[str, str]]:
+    key, stamp = str(md), _stamp(md)
+    hit = _FM.get(key)
+    if hit is not None and hit[0] == stamp and stamp is not None:
+        return hit[1]
+    try:
+        fm = _frontmatter(md.read_text(encoding="utf-8-sig", errors="replace")[:4000])
+    except OSError:
+        return None
+    if len(_FM) > 4 * MAX_SKILLS:
+        _FM.clear()
+    _FM[key] = (stamp, fm)
+    return fm
+
+
 def _skill_files() -> dict[str, Path]:
     """name -> SKILL.md under <home>/skills (dot-directories skipped), capped."""
-    root, out = get_hermes_home() / "skills", {}
-    if not root.is_dir():
-        return out
-    for md in sorted(root.rglob("SKILL.md")):
-        rel = md.relative_to(root).parts
-        if any(p.startswith(".") for p in rel):
-            continue
-        try:
-            fm = _frontmatter(md.read_text(encoding="utf-8-sig", errors="replace")[:4000])
-        except OSError:
+    out: dict[str, Path] = {}
+    for md in _TREE.read()[0]:
+        fm = _front(md)
+        if fm is None:
             continue
         name = (fm.get("name") or md.parent.name).strip()
         if name and name not in out:
@@ -242,10 +536,12 @@ def _skill_files() -> dict[str, Path]:
 def _skill_meta(files: dict[str, Path]) -> dict[str, dict[str, Any]]:
     root, out = get_hermes_home() / "skills", {}
     for name, md in files.items():
+        fm = _front(md)
         try:
-            fm = _frontmatter(md.read_text(encoding="utf-8-sig", errors="replace")[:4000])
             st = md.stat()
         except OSError:
+            continue
+        if fm is None:
             continue
         rel = md.relative_to(root).parts
         out[name] = {"description": (fm.get("description") or "")[:200], "category": rel[0] if len(rel) > 2 else "",
@@ -351,8 +647,8 @@ def _graph() -> dict[str, Any]:
 
 
 @router.get("/graph")
-async def graph():
-    return await asyncio.to_thread(_graph)
+async def graph(request: Request):
+    return await _serve(request, ("graph",), ("skills",), _graph)
 
 
 def _node(node_id: str) -> dict[str, Any]:
@@ -372,26 +668,36 @@ def _node(node_id: str) -> dict[str, Any]:
 
 
 @router.get("/node")
-async def node(id: str):
-    return await asyncio.to_thread(_node, id[:300])
+async def node(request: Request, id: str):
+    return await _serve(request, ("node", id[:300]), ("skills",), lambda: _node(id[:300]))
 
 
 # --- /sessions -------------------------------------------------------------------------------
 
+def _window(con: sqlite3.Connection, days: int) -> None:
+    """A "last N days" answer stops being right by itself when its oldest session leaves the window. That moment
+    comes off the started_at index alone (one seek, no session row read). It ignores the other filters, so it can
+    only be early, never late."""
+    if days > 0:
+        _valid_until(days, con.execute("SELECT MIN(started_at) FROM sessions WHERE started_at >= ?", [time.time() - days * DAY]).fetchone()[0])
+
+
 def _sessions(days: int, include: str, limit: int, offset: int) -> dict[str, Any]:
-    con = _connect()
-    if con is None:
-        return {"sessions": [], "total": 0, "limit": limit, "offset": offset, "hasStore": False}
-    try:
+    with _db() as con:
+        if con is None:
+            return {"sessions": [], "total": 0, "limit": limit, "offset": offset, "hasStore": False}
         cols = _cols(con, "sessions")
         where, args = _session_filter(cols, days, include)
-        total = con.execute(f"SELECT COUNT(*) FROM sessions WHERE {where}", args).fetchone()[0]
+        _window(con, days)
         fields = ", ".join(["id", "source", _pick(cols, "model"), "started_at", _pick(cols, "ended_at"), _pick(cols, "last_activity_at"),
                             _pick(cols, "title"), _pick(cols, "message_count", "0"), _pick(cols, "tool_call_count", "0"),
                             _pick(cols, "input_tokens", "0"), _pick(cols, "output_tokens", "0"), _pick(cols, "estimated_cost_usd"),
                             _pick(cols, "actual_cost_usd"), _pick(cols, "parent_session_id"), _pick(cols, "tool_names"),
                             _pick(cols, "end_reason"), _pick(cols, "hidden", "0"), _pick(cols, "archived", "0"), _pick(cols, "pinned", "0")])
         rows = con.execute(f"SELECT {fields} FROM sessions WHERE {where} ORDER BY started_at DESC LIMIT ? OFFSET ?", [*args, limit, offset]).fetchall()
+        # The total: a page that is not full is the whole answer. Only a full page needs the count, and the count
+        # has to read every matching session row (no index holds source, parent and hidden together).
+        total = len(rows) if offset == 0 and len(rows) < limit else con.execute(f"SELECT COUNT(*) FROM sessions WHERE {where}", args).fetchone()[0]
         out = []
         for r in rows:
             names: list[str] = []
@@ -408,84 +714,116 @@ def _sessions(days: int, include: str, limit: int, offset: int) -> dict[str, Any
                         "parent": r["parent_session_id"], "tools": names, "endReason": r["end_reason"],
                         "hidden": bool(r["hidden"] or r["archived"]), "pinned": bool(r["pinned"])})
         return {"sessions": out, "total": total, "limit": limit, "offset": offset, "hasStore": True}
-    finally:
-        con.close()
 
 
 @router.get("/sessions")
-async def sessions(days: int = 30, include: str = "", limit: int = 1000, offset: int = 0):
-    return await asyncio.to_thread(_sessions, _clamp(days, 0, 36500, 30), include[:60], _clamp(limit, 1, MAX_SESSIONS, 1000), _clamp(offset, 0, 10**7, 0))
+async def sessions(request: Request, days: int = 30, include: str = "", limit: int = 1000, offset: int = 0):
+    a = (_clamp(days, 0, 36500, 30), include[:60], _clamp(limit, 1, MAX_SESSIONS, 1000), _clamp(offset, 0, 10**7, 0))
+    return await _serve(request, ("sessions", *a), ("db",), lambda: _sessions(*a))
 
 
 # --- /tools ----------------------------------------------------------------------------------
 
+class _Tool:
+    """Running totals for one tool. recent is a min-heap of the newest `keep` calls (oldest on top), so a call is
+    kept or dropped in O(log keep) and the answer does not depend on the order the sessions were read in."""
+    __slots__ = ("name", "calls", "results", "errors", "refused", "last", "first", "sessions", "recent")
+
+    def __init__(self, name: str) -> None:
+        self.name, self.calls, self.results, self.errors, self.refused = name, 0, 0, 0, 0
+        self.last, self.first, self.sessions, self.recent = 0.0, None, set(), []
+
+
 def _tools(days: int, include: str, max_sessions: int, previews: bool, recent: int) -> dict[str, Any]:
-    con = _connect()
-    if con is None:
-        return {"tools": [], "sessionsScanned": 0, "rowsScanned": 0, "truncated": False, "hasStore": False}
-    try:
+    with _db() as con:
+        if con is None:
+            return {"tools": [], "sessionsScanned": 0, "rowsScanned": 0, "truncated": False, "hasStore": False}
         scols, mcols = _cols(con, "sessions"), _cols(con, "messages")
         where, args = _session_filter(scols, days, include)
-        srows = con.execute(f"SELECT id, {_pick(scols, 'title')}, started_at FROM sessions WHERE {where} ORDER BY started_at DESC LIMIT ?", [*args, max_sessions]).fetchall()
-        titles = {r["id"]: _clip(r["title"], 80) for r in srows}
-        tools: dict[str, dict[str, Any]] = {}
-        names_by_call: dict[str, str] = {}
-        rows_read = 0
-        disp = "effect_disposition" if "effect_disposition" in mcols else "NULL"
+        _window(con, days)
+        srows = con.execute(f"SELECT id, {_pick(scols, 'title')} FROM sessions WHERE {where} ORDER BY started_at DESC LIMIT ?", [*args, max_sessions]).fetchall()
+        titles = {r[0]: r[1] for r in srows}
         ids = list(titles)
-        for i in range(0, len(ids), 400):  # chunked IN lists ride the (session_id, id) index
-            chunk = ids[i:i + 400]
-            if rows_read >= MAX_SCAN_ROWS:
-                break
-            q = (f"SELECT id, session_id, role, tool_name, tool_call_id, tool_calls, timestamp, substr(content, 1, 400) AS head, {disp} AS disp "
-                 f"FROM messages WHERE session_id IN ({','.join('?' * len(chunk))}) AND (role = 'tool' OR tool_calls IS NOT NULL) ORDER BY id LIMIT ?")
-            for r in con.execute(q, [*chunk, MAX_SCAN_ROWS - rows_read]):
-                rows_read += 1
-                if r["role"] != "tool":
-                    for c in _calls(r["tool_calls"]):
-                        if c["id"]:
-                            names_by_call[c["id"]] = c["name"]
-                        t = tools.setdefault(c["name"], {"name": c["name"], "calls": 0, "results": 0, "errors": 0, "refused": 0, "last": 0, "first": None, "sessions": set(), "recent": []})
-                        t["calls"] += 1
-                        t["last"] = max(t["last"], r["timestamp"] or 0)
-                        t["first"] = min(t["first"] or r["timestamp"], r["timestamp"]) if r["timestamp"] else t["first"]
-                        t["sessions"].add(r["session_id"])
-                        t["recent"].append({"t": r["timestamp"], "session": r["session_id"], "title": titles.get(r["session_id"], ""),
-                                            "call": c["id"], "args": _arg_summary(c["args"], previews), "outcome": None})
-                        if len(t["recent"]) > recent * 3:
-                            del t["recent"][: len(t["recent"]) - recent]
-                else:
-                    name = r["tool_name"] or names_by_call.get(r["tool_call_id"] or "")
-                    if not name:
-                        continue
-                    t = tools.setdefault(name, {"name": name, "calls": 0, "results": 0, "errors": 0, "refused": 0, "last": 0, "first": None, "sessions": set(), "recent": []})
-                    o = _outcome(r["head"], r["disp"])
-                    t["results"] += 1
-                    t["errors"] += o == "error"
-                    t["refused"] += o == "refused"
-                    t["last"] = max(t["last"], r["timestamp"] or 0)
-                    t["sessions"].add(r["session_id"])
-                    for rc in reversed(t["recent"][-12:]):
-                        if rc["call"] and rc["call"] == r["tool_call_id"]:
-                            rc["outcome"] = o
-                            break
-        out = []
-        for t in tools.values():
-            n = max(t["calls"], t["results"])
-            out.append({"name": t["name"], "toolset": _toolset_of(t["name"]), "calls": n, "results": t["results"], "errors": t["errors"],
-                        "refused": t["refused"], "failRate": (t["errors"] + t["refused"]) / t["results"] if t["results"] else None,
-                        "last": t["last"] or None, "first": t["first"], "sessions": len(t["sessions"]),
-                        "recent": [{k: v for k, v in rc.items() if k != "call"} for rc in t["recent"][-recent:]][::-1]})
-        out.sort(key=lambda x: -x["calls"])
-        return {"tools": out[:1500], "sessionsScanned": len(ids), "rowsScanned": rows_read, "truncated": rows_read >= MAX_SCAN_ROWS or len(ids) >= max_sessions,
-                "outcomeNote": "ok / error / refused are inferred from the stored result text", "hasStore": True}
-    finally:
-        con.close()
+        disp = "effect_disposition" if "effect_disposition" in mcols else "NULL"
+        # One statement per 400 sessions, each an index range on (session_id, id): the rows of a session arrive in
+        # id order (a result after its call) and nothing is sorted. Only what the totals need is read: the head of
+        # a tool result (its outcome) and the calls of an assistant row; assistant and user text is never loaded.
+        q = ("SELECT session_id, role, tool_name, tool_call_id, timestamp, CASE WHEN role = 'tool' THEN NULL ELSE tool_calls END, "
+             f"CASE WHEN role = 'tool' THEN substr(content, 1, 400) END, CASE WHEN role = 'tool' THEN {disp} END "
+             "FROM messages WHERE session_id IN (%s) AND (role = 'tool' OR tool_calls IS NOT NULL) ORDER BY session_id, id LIMIT ?")
+        tools: dict[str, _Tool] = {}
+        by_call: dict[str, tuple[str, Optional[list]]] = {}  # call id -> (tool name, its entry in recent while kept)
+        rows_read, seq = 0, 0
+        cur = con.cursor()
+        cur.row_factory = None  # plain tuples: this loop is the hot one
+        try:
+            for i in range(0, len(ids), 400):
+                if rows_read >= MAX_SCAN_ROWS:
+                    break
+                chunk = ids[i:i + 400]
+                by_call.clear()  # a call and its result are in the same session, and a chunk holds whole sessions
+                for sid, role, tool_name, call_id, ts, raw_calls, head, d in cur.execute(q % ",".join("?" * len(chunk)), [*chunk, MAX_SCAN_ROWS - rows_read]):
+                    rows_read += 1
+                    if role != "tool":
+                        for c in _calls(raw_calls):
+                            name = c["name"]
+                            t = tools.get(name)
+                            if t is None:
+                                t = tools[name] = _Tool(name)
+                            t.calls += 1
+                            if ts:
+                                if ts > t.last:
+                                    t.last = ts
+                                if t.first is None or ts < t.first:
+                                    t.first = ts
+                            t.sessions.add(sid)
+                            seq += 1
+                            item = [ts or 0, seq, sid, c["args"], None]  # arguments are parsed only for the calls that stay
+                            kept: Optional[list] = item
+                            if len(t.recent) < recent:
+                                heappush(t.recent, item)
+                            elif heappushpop(t.recent, item) is item:
+                                kept = None
+                            if c["id"]:
+                                by_call[c["id"]] = (name, kept)
+                    else:
+                        hit = by_call.get(call_id or "")
+                        name = tool_name or (hit[0] if hit else None)
+                        if not name:
+                            continue
+                        t = tools.get(name)
+                        if t is None:
+                            t = tools[name] = _Tool(name)
+                        o = _outcome(head, d)
+                        t.results += 1
+                        if o == "error":
+                            t.errors += 1
+                        elif o == "refused":
+                            t.refused += 1
+                        if ts and ts > t.last:
+                            t.last = ts
+                        t.sessions.add(sid)
+                        if hit and hit[1] is not None:
+                            hit[1][4] = o
+        finally:
+            cur.close()
+    out = []
+    for t in tools.values():
+        n = max(t.calls, t.results)
+        newest = sorted(t.recent, key=lambda it: (it[0], it[1]), reverse=True)
+        out.append({"name": t.name, "toolset": _toolset_of(t.name), "calls": n, "results": t.results, "errors": t.errors,
+                    "refused": t.refused, "failRate": (t.errors + t.refused) / t.results if t.results else None,
+                    "last": t.last or None, "first": t.first, "sessions": len(t.sessions),
+                    "recent": [{"t": it[0] or None, "session": it[2], "title": _clip(titles.get(it[2]), 80), "args": _arg_summary(it[3], previews), "outcome": it[4]} for it in newest]})
+    out.sort(key=lambda x: -x["calls"])
+    return {"tools": out[:1500], "sessionsScanned": len(ids), "rowsScanned": rows_read, "truncated": rows_read >= MAX_SCAN_ROWS or len(ids) >= max_sessions,
+            "outcomeNote": "ok / error / refused are inferred from the stored result text", "hasStore": True}
 
 
 @router.get("/tools")
-async def tools(days: int = 30, include: str = "", sessions: int = 400, previews: int = 0, recent: int = 8):
-    return await asyncio.to_thread(_tools, _clamp(days, 0, 36500, 30), include[:60], _clamp(sessions, 1, MAX_SCAN_SESSIONS, 400), bool(previews), _clamp(recent, 1, 20, 8))
+async def tools(request: Request, days: int = 30, include: str = "", sessions: int = 400, previews: int = 0, recent: int = 8):
+    a = (_clamp(days, 0, 36500, 30), include[:60], _clamp(sessions, 1, MAX_SCAN_SESSIONS, 400), bool(previews), _clamp(recent, 1, 20, 8))
+    return await _serve(request, ("tools", *a), ("db",), lambda: _tools(*a))
 
 
 # --- /traces ---------------------------------------------------------------------------------
@@ -533,10 +871,9 @@ def _trace_rows(con: sqlite3.Connection, mcols: set[str], sid: str, limit: int, 
 
 
 def _traces(session: str, n: int, days: int, include: str, previews: bool, per: int, result_previews: Any = False) -> dict[str, Any]:
-    con = _connect()
-    if con is None:
-        return {"sessions": [], "events": 0, "truncated": False, "hasStore": False}
-    try:
+    with _db() as con:
+        if con is None:
+            return {"sessions": [], "events": 0, "truncated": False, "hasStore": False}
         scols, mcols = _cols(con, "sessions"), _cols(con, "messages")
         fields = f"id, source, {_pick(scols, 'model')}, started_at, {_pick(scols, 'title')}, {_pick(scols, 'parent_session_id')}"
         if session:
@@ -547,8 +884,18 @@ def _traces(session: str, n: int, days: int, include: str, previews: bool, per: 
                 raise HTTPException(status_code=404, detail="session not found")
         else:
             where, args = _session_filter(scols, days, include)
+            _window(con, days)
             msg = " AND COALESCE(message_count, 0) > 0" if "message_count" in scols else ""
             srows = con.execute(f"SELECT {fields} FROM sessions WHERE {where}{msg} ORDER BY started_at DESC LIMIT ?", [*args, n]).fetchall()
+        # the delegation tree, one level: the sessions these ones spawned, in ONE statement (it was one per session)
+        kids: dict[str, list[dict[str, Any]]] = {}
+        if "parent_session_id" in scols and srows:
+            sids = [s["id"] for s in srows]
+            for c in con.execute(f"SELECT parent_session_id AS p, id, {_pick(scols, 'title')}, source, started_at FROM sessions "
+                                 f"WHERE parent_session_id IN ({','.join('?' * len(sids))}) ORDER BY started_at", sids):
+                group = kids.setdefault(c["p"], [])
+                if len(group) < 50:
+                    group.append({"id": c["id"], "title": _clip(c["title"], 80), "source": c["source"], "started": c["started_at"]})
         out, total, truncated = [], 0, False
         for s in srows:
             room = MAX_TRACE_EVENTS - total
@@ -558,21 +905,16 @@ def _traces(session: str, n: int, days: int, include: str, previews: bool, per: 
             events, more = _trace_rows(con, mcols, s["id"], min(per, room), previews, result_previews)
             truncated = truncated or more
             total += len(events)
-            children = []
-            if "parent_session_id" in scols:  # the delegation tree, one level: sessions this one spawned
-                children = [{"id": c["id"], "title": _clip(c["title"], 80), "source": c["source"], "started": c["started_at"]}
-                            for c in con.execute(f"SELECT id, {_pick(scols, 'title')}, source, started_at FROM sessions WHERE parent_session_id = ? ORDER BY started_at LIMIT 50", [s["id"]])]
             out.append({"id": s["id"], "title": _clip(s["title"], 120), "source": s["source"] or "unknown", "model": s["model"] or "",
-                        "started": s["started_at"], "parent": s["parent_session_id"], "children": children, "events": events, "more": more})
+                        "started": s["started_at"], "parent": s["parent_session_id"], "children": kids.get(s["id"], []), "events": events, "more": more})
         return {"sessions": out, "events": total, "truncated": truncated, "hasStore": True}
-    finally:
-        con.close()
 
 
 @router.get("/traces")
-async def traces(session: str = "", n: int = 12, days: int = 30, include: str = "", previews: str = "0", per: int = 400):
+async def traces(request: Request, session: str = "", n: int = 12, days: int = 30, include: str = "", previews: str = "0", per: int = 400):
     # previews: 1 = every event's text preview; results = tool results only (what a tool returned, never what a
     # person or the model wrote); failures = only the tool results that read as failed (the error lines)
     p = str(previews).strip().lower()
-    return await asyncio.to_thread(_traces, session[:4000], _clamp(n, 1, MAX_TRACE_SESSIONS, 12), _clamp(days, 0, 36500, 30), include[:60],
-                                   p in ("1", "true", "all"), _clamp(per, 10, 2000, 400), True if p == "results" else "failures" if p == "failures" else False)
+    a = (session[:4000], _clamp(n, 1, MAX_TRACE_SESSIONS, 12), _clamp(days, 0, 36500, 30), include[:60],
+         p in ("1", "true", "all"), _clamp(per, 10, 2000, 400), True if p == "results" else "failures" if p == "failures" else False)
+    return await _serve(request, ("traces", *a), ("db",), lambda: _traces(*a))
