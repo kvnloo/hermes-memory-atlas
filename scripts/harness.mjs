@@ -49,7 +49,14 @@ export const page$ = (page) => {
   const dot = (pick = 0, zoom = 3) => page.evaluate(async ({ sel, pick, zoom }) => {
     const A = document.querySelector(sel).__atlas.current, leaves = A.graph.leaves;
     const n = typeof pick === "string" ? A.graph.byId.get(pick) : leaves[Math.min(leaves.length - 1, pick)];
-    if (zoom) { A.zoomOn(n.id, zoom, 1); await new Promise((r) => setTimeout(r, 450)); }
+    if (zoom) {
+      A.zoomOn(n.id, zoom, 1); await new Promise((r) => setTimeout(r, 450));
+      // a busy host can still be mid-animation: wait until the dot stops moving (two frames 100 ms apart agree)
+      for (let i = 0, p = A.screenOf(n.id); i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 100)); const q = A.screenOf(n.id);
+        if (Math.abs(q.x - p.x) < 0.5 && Math.abs(q.y - p.y) < 0.5) break; p = q;
+      }
+    }
     const c = document.querySelector(sel + " canvas").getBoundingClientRect(), s = A.screenOf(n.id);
     return { id: n.id, x: c.left + s.x, y: c.top + s.y };
   }, { sel: rootSel, pick, zoom });
