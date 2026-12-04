@@ -69,6 +69,7 @@ def main() -> None:
 
     for d, inc in itertools.product(WINDOWS, INCLUDES):
         put(f"sessions?days={d}&include={inc}&limit=5000", api._sessions(d, inc, 5000, 0))
+        put(f"links?days={d}&include={inc}", api._links(d, inc))
         for p in PREVIEWS:
             put(f"tools?days={d}&include={inc}&previews={p}", api._tools(d, inc, 400, p == "1", 8))
             put(f"traces?days={d}&include={inc}&previews={p}", api._traces("", 12, d, inc, p == "1", 400))

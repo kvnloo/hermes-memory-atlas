@@ -17,11 +17,11 @@ var DATASETS = [
 var ARRANGE = {
   skills: {
     rings: [["purpose", "Purpose \u2192 family \u2192 origin"], ["origin", "Origin \u2192 purpose \u2192 family"]],
-    lenses: [["path", "Rings"], ["purpose", "Purposes"], ["origin", "Origin"], ["time", "Time"], ["use", "Use"]]
+    lenses: [["path", "Rings"], ["purpose", "Purposes"], ["origin", "Origin"], ["declared", "Declared vs loaded"], ["time", "Time"], ["use", "Use"]]
   },
   sessions: {
     rings: [["source", "Source \u2192 model \u2192 week"], ["model", "Model \u2192 source \u2192 week"], ["week", "Week \u2192 source \u2192 model"]],
-    lenses: [["path", "Rings"], ["source", "Source"], ["model", "Model"], ["time", "Time"], ["size", "Size"], ["tokens", "Tokens"], ["cost", "Cost"]]
+    lenses: [["path", "Rings"], ["source", "Source"], ["model", "Model"], ["lineage", "Lineage"], ["trouble", "Trouble"], ["time", "Time"], ["size", "Size"], ["tokens", "Tokens"], ["cost", "Cost"]]
   },
   tools: {
     rings: [["toolset", "Toolset \u2192 use \u2192 failures"], ["use", "Use \u2192 toolset \u2192 failures"], ["health", "Failures \u2192 toolset \u2192 use"]],
@@ -76,6 +76,13 @@ var refreshMs = (s) => Number(s.refresh) * 1e3;
 var layoutOf = (s) => s.density === "compact" ? { rows: 9, spacing: 12, minR: 200 } : { rows: 6, spacing: 15, minR: 240 };
 function pathFor(id, s, extra = {}) {
   if (id === "skills") return "/graph";
+  if (id === "links") {
+    const l = new URLSearchParams();
+    l.set("days", s.window === "all" ? "0" : s.window);
+    const i = Object.entries(s.include).filter(([, v]) => v).map(([k]) => k);
+    if (i.length) l.set("include", i.join(","));
+    return `/links?${l}`;
+  }
   const q = new URLSearchParams();
   q.set("days", s.window === "all" ? "0" : s.window);
   const inc = Object.entries(s.include).filter(([, v]) => v).map(([k]) => k);
@@ -619,6 +626,283 @@ function assemble(spec, rows, opts = {}) {
   return { adapter, items, order, orders: spec.orders };
 }
 
+// node_modules/atlas-engine/src/core/graph.js
+var ROLE = /* @__PURE__ */ new Set(["part", "source", "link"]);
+function entityGraph({ nodes = [], edges = [] } = {}, kinds = {}) {
+  const byId = /* @__PURE__ */ new Map(), out = /* @__PURE__ */ new Map(), inn = /* @__PURE__ */ new Map(), errors = [];
+  for (const n of nodes) {
+    if (!n?.id) {
+      errors.push("node without id");
+      continue;
+    }
+    if (byId.has(n.id)) errors.push(`node ${n.id} is repeated`);
+    byId.set(n.id, n);
+    out.set(n.id, []);
+    inn.set(n.id, []);
+  }
+  for (const [t, k] of Object.entries(kinds)) if (!ROLE.has(k?.role)) errors.push(`kind ${t}: role must be part, source or link`);
+  const E = [];
+  for (const e of edges) {
+    if (!byId.has(e?.from) || !byId.has(e?.to)) {
+      errors.push(`edge ${e?.from} -${e?.type}-> ${e?.to}: unknown end`);
+      continue;
+    }
+    const k = kinds[e.type] ?? { role: "link" };
+    const [a, b] = k.reverse ? [e.to, e.from] : [e.from, e.to];
+    const r = { ...e, role: k.role, a, b };
+    E.push(r);
+    out.get(a).push(r);
+    inn.get(b).push(r);
+  }
+  return { byId, edges: E, out, inn, errors, kinds };
+}
+function steps(G, id, role, dir) {
+  const res = [];
+  if (dir !== "up") {
+    for (const e of G.out.get(id) ?? []) if (!role || e.role === role) res.push([e.b, e, "down"]);
+  }
+  if (dir !== "down") {
+    for (const e of G.inn.get(id) ?? []) if (!role || e.role === role) res.push([e.a, e, "up"]);
+  }
+  return res;
+}
+function walk(G, starts, role, dir, maxDepth = Infinity, keep = () => true) {
+  const seen = new Map(starts.map((s) => [s, { depth: 0, via: null, from: null }]));
+  let frontier = [...starts];
+  for (let d = 1; frontier.length && d <= maxDepth; d++) {
+    const next = [];
+    for (const id of frontier) for (const [n, e] of steps(G, id, role, dir)) {
+      if (seen.has(n) || !keep(G.byId.get(n), e)) continue;
+      seen.set(n, { depth: d, via: e, from: id });
+      next.push(n);
+    }
+    frontier = next;
+  }
+  return seen;
+}
+function chains(G, id, { max = 12, depth = 8, types = null, cap = 2e3 } = {}) {
+  const out = [], ok = types ? new Set(types) : null;
+  const go2 = (cur, path, seen) => {
+    if (out.length >= cap) return;
+    const nx = steps(G, cur, "source", "down").filter(([n, e]) => !seen.has(n) && (!ok || ok.has(e.type)));
+    if (!nx.length || path.length >= depth) {
+      if (path.length) out.push(path);
+      return;
+    }
+    for (const [n, e] of nx) go2(n, [...path, { id: n, edge: e }], /* @__PURE__ */ new Set([...seen, n]));
+  };
+  go2(id, [], /* @__PURE__ */ new Set([id]));
+  out.sort((a, b) => b.length - a.length);
+  const key = (p) => p.map((s) => s.id).join(">");
+  const kept = [];
+  for (const p of out) if (!kept.some((k) => key(k).startsWith(key(p) + ">") || key(k) === key(p))) kept.push(p);
+  return kept.slice(0, max);
+}
+var REL = { "part:down": "holds", "part:up": "part of", "source:down": "came from", "source:up": "led to", "link:down": "linked", "link:up": "linked" };
+function lens2(G, id, { grey = 2, perGroup = 24 } = {}) {
+  if (!G.byId.has(id)) return null;
+  const groups = /* @__PURE__ */ new Map(), shown = /* @__PURE__ */ new Set([id]);
+  for (const [n, e, dir] of steps(G, id, null, "both")) {
+    const rel = REL[`${e.role}:${dir}`];
+    const g = groups.get(rel) ?? { rel, ids: [], edges: [] };
+    if (!g.ids.includes(n) && g.ids.length < perGroup) {
+      g.ids.push(n);
+      g.edges.push(e);
+      shown.add(n);
+    }
+    groups.set(rel, g);
+  }
+  const greyed = /* @__PURE__ */ new Set();
+  for (const g of groups.values()) {
+    let k = 0;
+    for (const n of g.ids) for (const [m] of steps(G, n, null, "both")) {
+      if (k >= grey) break;
+      if (!shown.has(m) && !greyed.has(m)) {
+        greyed.add(m);
+        k++;
+      }
+    }
+  }
+  const hidden = G.byId.size - shown.size - greyed.size;
+  return { id, groups: [...groups.values()], shown, grey: greyed, hidden };
+}
+function route(G, a, b, { maxDepth = 8 } = {}) {
+  if (!G.byId.has(a) || !G.byId.has(b)) return null;
+  const seen = walk(G, [a], null, "both", maxDepth);
+  if (!seen.has(b)) return null;
+  const path = [];
+  for (let cur = b; cur !== a; cur = seen.get(cur).from) path.unshift({ id: cur, edge: seen.get(cur).via });
+  return path;
+}
+
+// node_modules/atlas-engine/src/core/similar.js
+var clamp2 = (x, a, b) => Math.max(a, Math.min(b, x));
+function neighbours(seed, pool, scorers2, { k = 8, whyAt = 0.6, fallback = "close overall" } = {}) {
+  const rows = [];
+  for (const u of pool) {
+    if (u === seed || u.id === seed.id) continue;
+    rows.push({ t: u, s: scorers2.map((sc) => sc.score(seed, u)) });
+  }
+  scorers2.forEach((sc, j) => {
+    if (!sc.rescale) return;
+    const vs = rows.map((r) => r.s[j]).filter((x) => x != null).sort((a, b) => a - b);
+    const lo = vs[Math.floor(vs.length * 0.5)] ?? 0, hi = vs[vs.length - 1] ?? 1;
+    for (const r of rows) if (r.s[j] != null) r.s[j] = clamp2((r.s[j] - lo) / Math.max(1e-6, hi - lo), 0, 1);
+  });
+  for (const r of rows) {
+    let s = 0, w = 0;
+    scorers2.forEach((sc, j) => {
+      if (r.s[j] != null) {
+        s += sc.w * r.s[j];
+        w += sc.w;
+      }
+    });
+    r.score = w ? s / w : 0;
+  }
+  rows.sort((a, b) => b.score - a.score);
+  return rows.slice(0, k).map((r) => {
+    const why = scorers2.map((sc, j) => sc.why && r.s[j] != null && r.s[j] >= whyAt ? sc.why(seed, r.t, r.s[j]) : null).filter(Boolean);
+    return { t: r.t, score: r.score, parts: Object.fromEntries(scorers2.map((sc, j) => [sc.id, r.s[j]])), why: why.length ? why.slice(0, 3).join(" \xB7 ") : fallback };
+  });
+}
+
+// src/links.js
+var KINDS = {
+  spawned_by: { role: "source", verb: ["was spawned by", "spawned"] },
+  refused_by: { role: "source", verb: ["was refused by", "refused"] },
+  retries: { role: "source", verb: ["repeated", "was repeated by"] },
+  holds: { role: "part", verb: ["holds", "is part of"] },
+  loaded: { role: "link", verb: ["loaded", "was loaded by"] },
+  declares: { role: "link", verb: ["declares", "is declared by"] }
+};
+var PROJECTIONS = {
+  lineage: { name: "Lineage", types: ["spawned_by"], depth: 8 },
+  friction: { name: "Friction", types: ["holds", "refused_by", "retries"], depth: 6 },
+  knowhow: { name: "Know-how", types: ["loaded", "declares"], depth: 4 }
+};
+var TIER_NOTE = { Recorded: "recorded in the store", Declared: "the author lists it", Order: "order only: it says the call came again, not why" };
+var skillName = (id) => String(id).replace(/^skill:/, "");
+function buildLinks(payload, sessions = []) {
+  const nodes = /* @__PURE__ */ new Map();
+  for (const n of payload?.nodes ?? []) if (n?.id) nodes.set(n.id, { ...n });
+  for (const s of sessions) if (s?.id) nodes.set(String(s.id), { id: String(s.id), type: "session", label: s.title || `Session ${String(s.id).slice(-6)}`, state: "on-map", source: s.source });
+  const edges = [];
+  for (const e of payload?.edges ?? []) {
+    for (const end of [e.from, e.to]) if (!nodes.has(end)) nodes.set(end, { id: end, type: end.startsWith("skill:") ? "skill" : "session", label: skillName(end), state: "off-map" });
+    edges.push(e);
+  }
+  const all = [...nodes.values()];
+  const hub = (id) => nodes.get(id)?.hub || nodes.get(id)?.state === "redacted";
+  const project = (name) => {
+    const P = PROJECTIONS[name], keep = new Set(P.types);
+    const es = edges.filter((e) => keep.has(e.type) && !(e.type === "loaded" && hub(e.to)));
+    const used = new Set(es.flatMap((e) => [e.from, e.to]));
+    const G2 = entityGraph({ nodes: all.filter((n) => used.has(n.id)), edges: es }, KINDS);
+    return G2;
+  };
+  const G = {};
+  for (const name of Object.keys(PROJECTIONS)) G[name] = project(name);
+  const full = entityGraph({ nodes: all, edges }, KINDS);
+  const by = (id, type) => edges.filter((e) => e.type === type && (e.from === id || e.to === id));
+  return { nodes, edges, G, full, coverage: payload?.coverage ?? {}, sessions: payload?.sessions ?? {}, hubShare: payload?.hubShare ?? 0.15, hub, by };
+}
+function sentence(L, path, start) {
+  let prev = start;
+  return path.map(({ id, edge }) => {
+    const fwd = edge.from === prev, K = KINDS[edge.type] ?? { verb: ["is linked to", "is linked to"] };
+    const s = { from: prev, to: id, type: edge.type, tier: edge.tier, text: `${label(L, prev)} ${K.verb[fwd ? 0 : 1]} ${label(L, id)}`, evidence: edge.evidence };
+    prev = id;
+    return s;
+  });
+}
+var label = (L, id) => L.nodes.get(id)?.label ?? skillName(id);
+function explain(L, a, b) {
+  if (a === b) return { found: false, same: true, lines: [] };
+  for (const name of ["lineage", "friction", "knowhow"]) {
+    const G = L.G[name], P = PROJECTIONS[name];
+    if (!G.byId.has(a) || !G.byId.has(b)) continue;
+    const path = route(G, a, b, { maxDepth: P.depth });
+    if (path) return { found: true, projection: P.name, lines: sentence(L, path, a), via: path.map((p) => p.id) };
+  }
+  return { found: false, lines: [], note: "no recorded connection (a missing link is not recorded, not proof there is none)" };
+}
+function lineage(L, id) {
+  const G = L.G.lineage;
+  if (!G.byId.has(id)) return { up: [], down: [] };
+  const up = chains(G, id, { types: ["spawned_by"], max: 4 }).map((p) => sentence(L, p, id));
+  const l = lens2(G, id, { perGroup: 24 }), kids = l.groups.find((g) => g.rel === "led to");
+  return { up, down: kids ? kids.ids.map((k, i) => ({ id: k, edge: kids.edges[i], name: label(L, k) })) : [] };
+}
+function friction(L, id) {
+  const G = L.G.friction;
+  if (!G.byId.has(id)) return [];
+  const held = (G.out.get(id) ?? []).filter((e) => e.type === "holds").map((e) => e.b);
+  return held.map((att2) => {
+    const node = G.byId.get(att2);
+    const rule = (G.out.get(att2) ?? []).find((e) => e.type === "refused_by");
+    const again = (G.out.get(att2) ?? []).find((e) => e.type === "retries");
+    return { id: att2, name: node.label, state: node.state, rule: rule ? { id: rule.b, label: label(L, rule.b), evidence: rule.evidence } : null, repeat: again ? { of: again.b, evidence: again.evidence } : null };
+  }).sort((x, y) => (y.state === "blocked") - (x.state === "blocked") || x.id.localeCompare(y.id));
+}
+function skillsOf(L, id) {
+  return L.by(id, "loaded").filter((e) => e.from === id).map((e) => ({ id: e.to, name: skillName(e.to), n: e.n, evidence: e.evidence, hub: !!L.hub(e.to), state: L.nodes.get(e.to)?.state }));
+}
+function descriptors(L, id) {
+  const s = L.sessions[id];
+  return s ? { results: s.results ?? 0, flagged: s.flagged ?? 0, blocks: s.blocks ?? 0, retries: s.retries ?? 0, skills: s.skills ?? 0 } : null;
+}
+function scorers(L) {
+  const loaded2 = /* @__PURE__ */ new Map(), rules = /* @__PURE__ */ new Map();
+  for (const e of L.edges) if (e.type === "loaded" && !L.hub(e.to)) {
+    if (!loaded2.has(e.from)) loaded2.set(e.from, /* @__PURE__ */ new Set());
+    loaded2.get(e.from).add(e.to);
+  }
+  const att2 = /* @__PURE__ */ new Map();
+  for (const e of L.edges) if (e.type === "holds") att2.set(e.to, e.from);
+  for (const e of L.edges) if (e.type === "refused_by") {
+    const s = att2.get(e.from);
+    if (!s) continue;
+    if (!rules.has(s)) rules.set(s, /* @__PURE__ */ new Set());
+    rules.get(s).add(e.to);
+  }
+  const parent = /* @__PURE__ */ new Map();
+  for (const e of L.edges) if (e.type === "spawned_by") parent.set(e.from, e.to);
+  const count2 = /* @__PURE__ */ new Map();
+  for (const set of loaded2.values()) for (const k of set) count2.set(k, (count2.get(k) ?? 0) + 1);
+  const w = (k) => 1 / Math.log2(2 + (count2.get(k) ?? 1));
+  const jac = (A, B) => {
+    if (!A?.size || !B?.size) return null;
+    let i = 0, u = 0;
+    const all = /* @__PURE__ */ new Set([...A, ...B]);
+    for (const k of all) {
+      const wk = w(k);
+      u += wk;
+      if (A.has(k) && B.has(k)) i += wk;
+    }
+    return u ? i / u : null;
+  };
+  const kin = (a, b) => {
+    const pa = parent.get(a), pb = parent.get(b);
+    return pa === b || pb === a || pa && pa === pb ? 1 : null;
+  };
+  return [
+    { id: "skills", w: 0.4, score: (a, b) => jac(loaded2.get(a.id), loaded2.get(b.id)), why: (a, b) => `both loaded ${[...loaded2.get(a.id) ?? []].filter((k) => loaded2.get(b.id)?.has(k)).slice(0, 2).map(skillName).join(", ")}` },
+    {
+      id: "rule",
+      w: 0.35,
+      score: (a, b) => {
+        const A = rules.get(a.id), B = rules.get(b.id);
+        return A && B ? [...A].some((r) => B.has(r)) ? 1 : 0 : null;
+      },
+      why: (a, b) => `both refused by ${label(L, [...rules.get(a.id)].find((r) => rules.get(b.id).has(r))).slice(0, 48)}`
+    },
+    { id: "kin", w: 0.25, score: (a, b) => kin(a.id, b.id), why: () => "recorded parent, child or sibling" }
+  ];
+}
+function similar(L, seed, pool, { k = 5, floor = 0.25 } = {}) {
+  return neighbours(seed, pool, scorers(L), { k: k * 3, whyAt: 0.5, fallback: "" }).filter((r) => r.why && r.score >= floor).slice(0, k).map((r) => ({ id: r.t.id, name: r.t.name, why: r.why, score: r.score }));
+}
+
 // src/datasets/skills.js
 var ORIGINS = {
   agent: band("agent", "Agent-made", "#7ee0c8", "#1f8a72", "the agent wrote it"),
@@ -645,6 +929,18 @@ function buildSkills(graph, opts = {}) {
     link(e.source, e.target);
     link(e.target, e.source);
   }
+  const L = opts.links ? buildLinks(opts.links, []) : null, bare = (id) => String(id).replace(/^skill:/, "");
+  const ids = new Set(nodes.map((n) => n.id));
+  const declares = L ? L.edges.filter((e) => e.type === "declares") : [];
+  for (const e of declares) {
+    const a = bare(e.from), b = bare(e.to);
+    if (ids.has(a) && ids.has(b)) {
+      link(a, b);
+      link(b, a);
+    }
+  }
+  const dOut = (id) => declares.filter((e) => bare(e.from) === id), dIn = (id) => declares.filter((e) => bare(e.to) === id);
+  const loadedIn = (id) => L?.nodes.get(`skill:${id}`)?.m?.loadSessions ?? null;
   const related = (id) => [...adj.get(id) ?? []];
   const wedge = /* @__PURE__ */ new Map();
   for (const n of nodes) if (n.kind !== "memory") wedge.set(n.id, classify(n) ?? "build");
@@ -696,6 +992,18 @@ function buildSkills(graph, opts = {}) {
     },
     orders: [{ id: "purpose", name: "Purpose \u2192 family \u2192 origin", rings: ["purpose", "family", "origin"] }, { id: "origin", name: "Origin \u2192 purpose \u2192 family", rings: ["origin", "purpose", "family"] }],
     lenses: () => [
+      ...L ? [{
+        id: "declared",
+        name: "Declared vs loaded",
+        legend: "what authors link \u2194 what sessions loaded",
+        none: "Memories",
+        groups: [["both", "Linked and loaded", "an author links it and a session loaded it"], ["linked", "Linked, not loaded", "an author links it; no session in the window loaded it"], ["loaded", "Loaded, not linked", "sessions loaded it; no author links it"], ["neither", "Neither", "no link and no load recorded"]].map(([id, name, ask], i) => ({ id, name, ask, color: `rgb(${RAMP.ember[i].map((c) => Math.round(c * 0.72))})`, night: `rgb(${RAMP.ember[i]})` })),
+        of: (t) => {
+          if (t.kind === "memory") return null;
+          const l = dOut(t.id).length + dIn(t.id).length > 0, s = (loadedIn(t.id) ?? 0) > 0;
+          return l && s ? "both" : l ? "linked" : s ? "loaded" : "neither";
+        }
+      }] : [],
       { id: "time", name: "Time", legend: "long ago \u2194 just now", groups: [...TIME_BANDS].reverse(), of: (t) => timeBand(t.row.timestamp, latest) },
       {
         id: "use",
@@ -724,8 +1032,21 @@ function buildSkills(graph, opts = {}) {
     })
   };
   const built = assemble(spec, nodes, opts);
+  const sectionsFor = (t) => {
+    const out = [], on = (id) => built.byId?.has(id) || ids.has(id), mk = (e, id) => {
+      const n2 = L.nodes.get(`skill:${id}`);
+      return { text: `${id}${n2?.state === "missing" ? " (no SKILL.md in this home)" : ""}`, sub: e.evidence, pick: on(id) ? id : null };
+    };
+    const o = dOut(t.id), i = dIn(t.id);
+    if (o.length) out.push({ id: "declares", title: "Declares related", tag: "Declared", note: TIER_NOTE.Declared, rows: o.map((e) => mk(e, bare(e.to))) });
+    if (i.length) out.push({ id: "declared_by", title: "Declared by", tag: "Declared", note: TIER_NOTE.Declared, rows: i.map((e) => mk(e, bare(e.from))) });
+    const n = loadedIn(t.id), node = L.nodes.get(`skill:${t.id}`);
+    if (n != null) out.push({ id: "loaded", title: "Loaded in sessions", tag: "Recorded", note: node?.hub ? "loaded by most sessions: left out of routes and similarity" : "a load, not proof the skill was used or helped", rows: [{ text: `${n} ${n === 1 ? "session" : "sessions"} in this window`, sub: `${L.coverage.skill_calls ?? 0} skill_view calls read, ${L.coverage.redacted_calls ?? 0} opaque` }] });
+    return out;
+  };
   return {
     ...built,
+    links: L,
     related,
     source: graph?.source ?? "core",
     pins: [{ id: "proof", label: "Proof skills", test: (t) => t.proof }, { id: "memories", label: "Memories", test: (t) => t.kind === "memory" }],
@@ -734,6 +1055,7 @@ function buildSkills(graph, opts = {}) {
       title: t.name,
       meta: t.kind === "memory" ? [`saved ${fmtDate(t.ts)}`] : [`${t.row.useCount ?? 0} ${t.row.useCount === 1 ? "use" : "uses"}`, `learned ${fmtDate(t.born)}`, `last active ${fmtDate(t.ts)}`],
       note: t.row.description,
+      sections: L && t.kind !== "memory" ? sectionsFor(t) : [],
       text: { path: `/node?id=${encodeURIComponent(t.id)}` },
       links: related(t.id)
     })
@@ -746,9 +1068,27 @@ function buildSessions(payload, opts = {}) {
   const rows = (payload?.sessions ?? []).filter((s) => s && s.id);
   const latest = Math.max(0, ...rows.map((s) => s.last ?? s.started ?? 0));
   const hasCost = rows.some((s) => s.cost != null);
+  const L = opts.links ? buildLinks(opts.links, rows) : null;
+  const grp = (list) => list.map(([id, name, ask], i) => {
+    const [color, night] = id === "none" || id === "unread" ? GREY : hue(i);
+    return { id, name, color, night, ask };
+  });
+  const lineageOf = (t) => {
+    const kin = L.by(t.id, "spawned_by");
+    return kin.some((e) => e.to === t.id) ? "spawned" : kin.some((e) => e.from === t.id) ? "child" : t.row.source === "subagent" ? "orphan" : "top";
+  };
+  const troubleOf = (t) => {
+    if (!(t.row.toolCalls > 0)) return "none";
+    const d = descriptors(L, t.id);
+    return d?.blocks ? "blocked" : d?.retries ? "retried" : d?.flagged ? "flagged" : "clean";
+  };
   const wk = (s) => {
     const w = weekOf(s.started);
     return [String(w), "Week of " + new Date(w * 1e3).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }), -w];
+  };
+  const descM = (id) => {
+    const d = L && descriptors(L, String(id));
+    return d ? { flagged: d.flagged, blocks: d.blocks, retries: d.retries } : {};
   };
   const spec = {
     id: "sessions",
@@ -768,6 +1108,22 @@ function buildSessions(payload, opts = {}) {
       { id: "time", name: "Time", legend: "long ago \u2194 just now", groups: [...TIME_BANDS].reverse(), of: (t) => timeBand(t.ts, latest) },
       { id: "size", name: "Size", legend: "few \u2194 many messages", key: "messages", bands: ["Tiny", "Short", "Medium", "Long", "Huge"], stops: RAMP.ember, color: true },
       { id: "tokens", name: "Tokens", legend: "light \u2194 heavy", key: "tokens", bands: ["Light", "Modest", "Medium", "Heavy", "Heaviest"], stops: RAMP.frost, color: true },
+      ...L ? [
+        {
+          id: "lineage",
+          name: "Lineage",
+          legend: "who spawned whom, as recorded",
+          of: lineageOf,
+          groups: grp([["spawned", "Spawned others", "has recorded child sessions"], ["child", "Spawned by another", "has a recorded parent"], ["orphan", "Subagent, parent not recorded", "a subagent with no parent id in the store"], ["top", "Top-level", "not a subagent"]])
+        },
+        {
+          id: "trouble",
+          name: "Trouble",
+          legend: "flagged = the stored result reads as an error, not a verdict",
+          of: troubleOf,
+          groups: grp([["blocked", "Refused by a guard", "a result began BLOCKED"], ["retried", "Repeated a flagged call", "same tool, same arguments, after a flagged result"], ["flagged", "Had flagged results", "a result read as an error"], ["clean", "No flagged result", "none read as an error"], ["none", "No tool calls", "nothing to read"]])
+        }
+      ] : [],
       ...hasCost ? [{ id: "cost", name: "Cost", legend: "cheap \u2194 costly", key: "cost", bands: ["Cheapest", "Cheap", "Medium", "Costly", "Costliest"], stops: RAMP.coin, color: true, none: "No cost recorded" }] : []
     ],
     radius: (t) => t.ts || null,
@@ -781,11 +1137,12 @@ function buildSessions(payload, opts = {}) {
       sub: `${s.messages ?? 0} messages`,
       ts: s.started ?? 0,
       born: s.started ?? 0,
-      m: { messages: s.messages ?? 0, tokens: (s.tokensIn ?? 0) + (s.tokensOut ?? 0), cost: s.cost ?? null },
+      m: { messages: s.messages ?? 0, tokens: (s.tokensIn ?? 0) + (s.tokensOut ?? 0), cost: s.cost ?? null, ...descM(s.id) },
       pinned: !!s.pinned
     })
   };
   const built = assemble(spec, rows, opts);
+  const byId = new Map(built.items.map((t) => [t.id, t]));
   const runs = /* @__PURE__ */ new Map();
   for (const s of rows) {
     const k = taskOf(s.title);
@@ -795,12 +1152,49 @@ function buildSessions(payload, opts = {}) {
     const r = runs.get(taskOf(s.title));
     return r && r.length > 1 ? r : null;
   };
+  const sectionsFor = (t) => {
+    const out = [], on = (id) => byId.has(id), pick = (id) => on(id) ? id : null, d = descriptors(L, t.id), cov = L.coverage;
+    const lin = lineage(L, t.id);
+    const rows2 = [];
+    for (const path of lin.up.slice(0, 2)) for (const s of path) rows2.push({ text: s.text, sub: s.evidence, pick: pick(s.to) });
+    for (const k of lin.down.slice(0, 8)) rows2.push({ text: `${k.name} was spawned by this session`, sub: k.edge.evidence, pick: pick(k.id) });
+    if (lin.down.length > 8) rows2.push({ text: `+${lin.down.length - 8} more spawned sessions` });
+    if (!rows2.length && s_isSub(t)) rows2.push({ text: "Parent not recorded: this subagent session has no parent id in the store", tag: "Not recorded" });
+    if (rows2.length) out.push({ id: "lineage", title: "Lineage", tag: "Recorded", note: `${TIER_NOTE.Recorded}. Only ${cov.children ?? 0} spawn links are recorded in this window; a missing parent is not recorded, never "root"`, rows: rows2 });
+    const fr = friction(L, t.id);
+    if (d && d.flagged) out.push({
+      id: "friction",
+      title: "Friction",
+      tag: fr.some((a) => a.repeat) ? "Recorded \xB7 Order" : "Recorded",
+      note: `${d.flagged} of ${d.results} results read as errors (flagged, not a verdict)${d.blocks ? ` \xB7 ${d.blocks} refused by a guard` : ""}`,
+      rows: fr.slice(0, 8).map((a) => ({ text: a.rule ? `${a.name} was refused by: ${a.rule.label}` : `${a.name} ${a.state === "error" ? "returned an error" : ""}`.trim() + (a.repeat ? ", a repeat of an earlier flagged call" : ""), sub: a.rule?.evidence ?? a.repeat?.evidence }))
+    });
+    const sk = skillsOf(L, t.id);
+    if (sk.length) out.push({
+      id: "skills",
+      title: "Skills loaded",
+      tag: "Recorded",
+      note: "a load, not proof the skill was used or helped",
+      rows: sk.slice(0, 8).map((k) => ({ text: `${k.name}${k.n > 1 ? ` \xD7${k.n}` : ""}${k.state === "redacted" ? " (opaque in this data)" : k.hub ? " (loaded by most sessions)" : ""}`, sub: k.evidence }))
+    });
+    const sim = similar(L, t, built.items);
+    if (sim.length) out.push({ id: "similar", title: "Similar", tag: "Hypothesis", note: "resemblance on stated reasons, not a cause", rows: sim.map((x) => ({ text: x.name, sub: x.why, pick: x.id })) });
+    return out;
+  };
+  const s_isSub = (t) => t.row.source === "subagent";
   return {
     ...built,
     total: payload?.total ?? rows.length,
     truncated: !!payload?.truncated,
-    related: () => [],
-    pins: [{ id: "tools", label: "Used tools", test: (t) => (t.row.toolCalls ?? 0) > 0 }, { id: "children", label: "Delegated", test: (t) => !!t.row.parent }],
+    links: L,
+    explain: L ? (a, b) => explain(L, a, b) : null,
+    // arcs: the recorded parent and children that are dots on this map (direct, one type)
+    related: (id) => L ? L.by(id, "spawned_by").map((e) => e.from === id ? e.to : e.from).filter((x) => byId.has(x)) : [],
+    pins: [
+      { id: "tools", label: "Used tools", test: (t) => (t.row.toolCalls ?? 0) > 0 },
+      { id: "children", label: "Delegated", test: (t) => !!t.row.parent },
+      ...L ? [{ id: "blocked", label: "Refused by a guard", test: (t) => (descriptors(L, t.id)?.blocks ?? 0) > 0 }, { id: "retried", label: "Repeated a flagged call", test: (t) => (descriptors(L, t.id)?.retries ?? 0) > 0 }] : []
+    ],
     card: (t) => {
       const s = t.row, same = sameAs(s);
       return {
@@ -817,6 +1211,7 @@ function buildSessions(payload, opts = {}) {
         ].filter(Boolean),
         chips: s.tools ?? [],
         chipsLabel: "Top tools",
+        sections: L ? sectionsFor(t) : [],
         actions: [
           { id: "open", label: "Open session", session: s.id },
           { id: "trace", label: "Show its trace", trace: s.id },
@@ -906,7 +1301,7 @@ function buildTools(payload, opts = {}) {
 }
 
 // src/datasets/traces.js
-var KINDS = {
+var KINDS2 = {
   user: band("user", "User turns", "#6ea8ff", "#2f6fd6", "what was asked"),
   assistant: band("assistant", "Replies", "#b59cff", "#6d4bc4", "what the model said"),
   call: band("call", "Tool calls", "#ffbf4d", "#c27c0e", "tools the model reached for"),
@@ -923,7 +1318,7 @@ var short = (s, n = 28) => {
   const c = [...String(s ?? "").replace(/\s+/g, " ").trim()];
   return c.length <= n ? c.join("") : c.slice(0, n - 1).join("").replace(/[\s…]+$/, "") + "\u2026";
 };
-var label = (e) => e.kind === "user" ? `Turn ${e.turn}` : e.kind === "assistant" ? "Reply" : e.name || e.kind;
+var label2 = (e) => e.kind === "user" ? `Turn ${e.turn}` : e.kind === "assistant" ? "Reply" : e.name || e.kind;
 function buildTraces(payload, opts = {}) {
   const sessions = (payload?.sessions ?? []).filter((s) => s && s.id);
   const rows = [];
@@ -942,9 +1337,9 @@ function buildTraces(payload, opts = {}) {
       kind: {
         name: "Kind",
         legend: "ask, reply, call, result",
-        of: (e) => [e.kind, KINDS[e.kind]?.name ?? e.kind, KIND_ORDER.indexOf(e.kind)],
+        of: (e) => [e.kind, KINDS2[e.kind]?.name ?? e.kind, KIND_ORDER.indexOf(e.kind)],
         order: (id) => KIND_ORDER.indexOf(id),
-        fixed: Object.fromEntries(KIND_ORDER.map((k) => [k, { hue: [KINDS[k].color, KINDS[k].night], ask: KINDS[k].ask }]))
+        fixed: Object.fromEntries(KIND_ORDER.map((k) => [k, { hue: [KINDS2[k].color, KINDS2[k].night], ask: KINDS2[k].ask }]))
       }
     },
     orders: [{ id: "session", name: "Session \u2192 turn \u2192 kind", rings: ["session", "turn", "kind"] }, { id: "kind", name: "Kind \u2192 session \u2192 turn", rings: ["kind", "session", "turn"] }],
@@ -952,7 +1347,7 @@ function buildTraces(payload, opts = {}) {
       { id: "outcome", name: "Outcome", legend: "worked, error, refused", groups: OUT_ORDER.map((o) => OUT[o]), of: (t) => t.row.out, none: "Not a tool event" }
     ],
     radius: (t) => t.seq,
-    item: (e) => ({ id: `${e.sid}#${e.i}`, name: label(e), sub: e.kind, ts: e.t ?? 0, born: e.t ?? 0, seq: e.i, sid: e.sid, kind: e.kind, m: { chars: e.chars ?? null } })
+    item: (e) => ({ id: `${e.sid}#${e.i}`, name: label2(e), sub: e.kind, ts: e.t ?? 0, born: e.t ?? 0, seq: e.i, sid: e.sid, kind: e.kind, m: { chars: e.chars ?? null } })
   };
   const built = assemble(spec, rows, opts);
   const bySession = new Map(sessions.map((s) => [s.id, built.items.filter((t) => t.sid === s.id)]));
@@ -970,7 +1365,7 @@ function buildTraces(payload, opts = {}) {
     card: (t) => {
       const e = t.row;
       return {
-        kicker: [KINDS[e.kind]?.name, `turn ${e.turn}`].join(" \xB7 "),
+        kicker: [KINDS2[e.kind]?.name, `turn ${e.turn}`].join(" \xB7 "),
         title: t.name,
         meta: [
           e.stitle,
@@ -989,8 +1384,8 @@ function buildTraces(payload, opts = {}) {
 
 // src/model.js
 var BUILD = { skills: buildSkills, sessions: buildSessions, tools: buildTools, traces: buildTraces };
-function buildView(id, payload, settings) {
-  const built = BUILD[id](payload, { rings: settings.arrange[id].rings });
+function buildView(id, payload, settings, extras = {}) {
+  const built = BUILD[id](payload, { rings: settings.arrange[id].rings, links: extras.links ?? null });
   measure(built.items, built.adapter);
   built.byId = new Map(built.items.map((t) => [t.id, t]));
   built.leafOrder = leafOrder(built.adapter);
@@ -1256,10 +1651,10 @@ function LoadStrip({ boot }) {
     /* @__PURE__ */ jsx(Bar, { fraction: boot.fraction, shimmer: boot.busy && !(boot.active?.total > 0) })
   ] });
 }
-function Reading({ label: label2 = "Reading\u2026", got = 0, total = 0 }) {
+function Reading({ label: label3 = "Reading\u2026", got = 0, total = 0 }) {
   return /* @__PURE__ */ jsxs("div", { className: "matlas-load", "data-testid": "reading", children: [
     /* @__PURE__ */ jsxs("div", { className: "matlas-load-head", children: [
-      /* @__PURE__ */ jsx("b", { children: label2 }),
+      /* @__PURE__ */ jsx("b", { children: label3 }),
       /* @__PURE__ */ jsx("span", { children: total ? `${kb(got)} of ${kb(total)}` : got ? kb(got) : "" })
     ] }),
     /* @__PURE__ */ jsx(Bar, { fraction: total ? got / total : 0, shimmer: !total })
@@ -1388,12 +1783,12 @@ function seedOf(id) {
 var REST = Object.freeze({ k: 1, da: 0, spread: 0, hop: 0, jit: 0, tw: 0, open: 0 });
 var frac2 = (x) => x - Math.floor(x);
 var attOf = (tune) => 0.045 * (tune.bpm > 0 ? Math.min(tune.bpm, 400) : 100) / 60;
-function pose(lens2, gid, gi, pos, tune = {}) {
+function pose(lens3, gid, gi, pos, tune = {}) {
   if (gid === "none" || !Number.isFinite(pos)) return REST;
   const e = Math.max(0, Math.min(1, tune.e ?? 1)), acc = tune.acc ?? 0.65, kick = att(frac2(pos), attOf(tune), 6) * acc;
   return { ...REST, k: 1 + (0.015 + 0.05 * e) * kick, tw: 0.3 * e * kick };
 }
-function tuftOf(lens2, gid, gi, bpm) {
+function tuftOf(lens3, gid, gi, bpm) {
   const base = Math.min(3.6, Math.max(1.2, 1.32 * (bpm > 0 ? Math.min(bpm, 200) : 100) / 60));
   return { hz: base, zeta: TUFT.zeta + 0.1 };
 }
@@ -1417,7 +1812,7 @@ var easeOutBack = (x) => {
   const c = 1.4;
   return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2);
 };
-var clamp2 = (x, a, b) => Math.max(a, Math.min(b, x));
+var clamp3 = (x, a, b) => Math.max(a, Math.min(b, x));
 var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function layout(items, org = null, leafOrder2, title = "Atlas", opts = {}) {
   if (!org) {
@@ -1589,7 +1984,7 @@ function createAtlas({
   let flyOn = false, step = false;
   let dots = null, g = layout([], null, leafOrder2, title, layoutOpts), dpr = 1, W = 0, H = 0, theme = "dark";
   const cam = { x: 0, y: 0, s: 0.3 };
-  let lens2 = null, links = null, linkK = 1;
+  let lens3 = null, links = null, linkK = 1;
   const wedge = { id: null, g: null, a0: 0, a1: 0 };
   let tween = null, vel = null, lit = null, focusId = "root", featured = [], playing = null, bloom0 = performance.now(), raf = 0, last = performance.now();
   const pal = () => theme === "dark" ? { bg: "#0d1112", ink: "#ece8df", mute: "#8f8a80", dim: "#39403f", line: "#2a3033", panel: "rgba(16,21,22,.86)" } : { bg: "#f4f2ed", ink: "#1b1a17", mute: "#8a857a", dim: "#cfcbc1", line: "#dedad1", panel: "rgba(250,249,246,.9)" };
@@ -1691,7 +2086,7 @@ function createAtlas({
     layersOf = fn;
     kick();
   }
-  const layerK = () => clamp2((cam.s - LAYER_S) / (LAYER_FULL - LAYER_S), 0, 1);
+  const layerK = () => clamp3((cam.s - LAYER_S) / (LAYER_FULL - LAYER_S), 0, 1);
   function zoomOn(id, s = 9, ms) {
     const n = g.byId.get(id);
     if (!n) return;
@@ -1768,7 +2163,7 @@ function createAtlas({
     return form.eyes[x + "," + y] = best ? colN(best) : pal().ink;
   }
   function drawFinders(F) {
-    const a = clamp2(fe * 1.6 - 0.6, 0, 1);
+    const a = clamp3(fe * 1.6 - 0.6, 0, 1);
     if (!a) return;
     const m = F.m, z = 0.75 + 0.25 * easeOutBack(a), { cx: ox, cy: oy } = centre();
     ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1787,7 +2182,7 @@ function createAtlas({
     ctx2.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, dpr * (ox - cam.x * cam.s), dpr * (oy - cam.y * cam.s));
   }
   function setLens(fn) {
-    lens2 = fn;
+    lens3 = fn;
     gen++;
     kick();
   }
@@ -1813,7 +2208,7 @@ function createAtlas({
       x0 = y0 = -o;
       x1 = y1 = o;
     }
-    const r = R(), s = clamp2(Math.min(r.w * pad / (x1 - x0), r.h * pad / (y1 - y0)), 0.05, max);
+    const r = R(), s = clamp3(Math.min(r.w * pad / (x1 - x0), r.h * pad / (y1 - y0)), 0.05, max);
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s };
   }
   const subtree = (n, out = []) => {
@@ -1829,7 +2224,7 @@ function createAtlas({
     vel = null;
     if (reduced) ms = 1;
     const from = { ...cam }, dist = Math.hypot(to.x - from.x, to.y - from.y) * Math.min(from.s, to.s);
-    tween = { t0: performance.now(), ms, from, to, dip: clamp2(dist / 900, 0, 1) * 0.28 };
+    tween = { t0: performance.now(), ms, from, to, dip: clamp3(dist / 900, 0, 1) * 0.28 };
     kick();
   }
   function focus(id, ms) {
@@ -1889,13 +2284,13 @@ function createAtlas({
     for (const n of g.byId.values()) if (n.level === 4 && Math.abs(n.x - w.x) < 40 / cam.s && Math.abs(n.y - w.y) < 40 / cam.s) near.push(n);
     let nn = Infinity;
     for (const a of near) for (const b of near) if (a !== b) nn = Math.min(nn, Math.hypot(a.x - b.x, a.y - b.y));
-    const m = clamp2(12 / ((Number.isFinite(nn) ? nn : 99) * cam.s), 1, 10);
+    const m = clamp3(12 / ((Number.isFinite(nn) ? nn : 99) * cam.s), 1, 10);
     if (m < 1.5) return null;
     return { m, p0: p, w0: w, w, p };
   };
   const loupeAt = () => {
     const r = R();
-    return { x: clamp2(loupe.p.x, r.x + LENS_R + 4, r.x + r.w - LENS_R - 4), y: Math.max(r.y + LENS_R + 4, loupe.p.y - LENS_UP) };
+    return { x: clamp3(loupe.p.x, r.x + LENS_R + 4, r.x + r.w - LENS_R - 4), y: Math.max(r.y + LENS_R + 4, loupe.p.y - LENS_UP) };
   };
   function drawLoupe() {
     if (!loupe) return;
@@ -2039,7 +2434,7 @@ function createAtlas({
     }
     if (pinch && pts.size >= 2) {
       const [a, b] = [...pts.values()], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { cx, cy } = centre();
-      cam.s = clamp2(pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, 0.05, 12);
+      cam.s = clamp3(pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, 0.05, 12);
       cam.x = pinch.w.x - (m.x - cx) / cam.s;
       cam.y = pinch.w.y - (m.y - cy) / cam.s;
       detent();
@@ -2092,7 +2487,7 @@ function createAtlas({
       if (now - lastTap < 280) {
         const w = toWorld(p.x, p.y);
         lastTap = 0;
-        const s = clamp2(cam.s * 2.2, 0.05, 12), { cx, cy } = centre();
+        const s = clamp3(cam.s * 2.2, 0.05, 12), { cx, cy } = centre();
         flyTo({ x: w.x - (p.x - cx) / s, y: w.y - (p.y - cy) / s, s }, 420);
       } else {
         lastTap = now;
@@ -2110,7 +2505,7 @@ function createAtlas({
     tween = null;
     vel = null;
     const p = local(e), w = toWorld(p.x, p.y), { cx, cy } = centre();
-    cam.s = clamp2(cam.s * Math.exp(-e.deltaY * 16e-4), 0.05, 12);
+    cam.s = clamp3(cam.s * Math.exp(-e.deltaY * 16e-4), 0.05, 12);
     cam.x = w.x - (p.x - cx) / cam.s;
     cam.y = w.y - (p.y - cy) / cam.s;
     detent();
@@ -2140,11 +2535,11 @@ function createAtlas({
   }
   function frame(now) {
     raf = 0;
-    const dt = clamp2(now - last, 0, 64);
+    const dt = clamp3(now - last, 0, 64);
     last = now;
     let busy = false;
     if (tween) {
-      const k = clamp2((now - tween.t0) / tween.ms, 0, 1), e = easeIO(k), { from, to, dip } = tween;
+      const k = clamp3((now - tween.t0) / tween.ms, 0, 1), e = easeIO(k), { from, to, dip } = tween;
       cam.s = Math.exp(Math.log(from.s) + (Math.log(to.s) - Math.log(from.s)) * e) * (1 - dip * Math.sin(Math.PI * e));
       cam.x = from.x + (to.x - from.x) * e;
       cam.y = from.y + (to.y - from.y) * e;
@@ -2165,7 +2560,7 @@ function createAtlas({
     {
       const r = R(), fit = Math.min(r.w, r.h);
       if (lastFit && Math.abs(fit - lastFit) > 0.5 && !tween && !pinch) {
-        cam.s = clamp2(cam.s * fit / lastFit, 0.015, 12);
+        cam.s = clamp3(cam.s * fit / lastFit, 0.015, 12);
         busy = true;
         onCamera?.();
       }
@@ -2189,7 +2584,7 @@ function createAtlas({
     }
     const bt = reduced ? 1 : (now - bloom0) / 1e3;
     if (bt < 1.4) busy = true;
-    const lk = links ? clamp2((now - links.t0) / (reduced ? 1 : 650), 0, 1) : 1;
+    const lk = links ? clamp3((now - links.t0) / (reduced ? 1 : 650), 0, 1) : 1;
     if (lk < 1) busy = true;
     linkK = easeIO(lk);
     if (form) {
@@ -2209,9 +2604,9 @@ function createAtlas({
     dk += ((live ? 1 : 0) - dk) * (1 - Math.exp(-dt / 260));
     if (!live && dk < 3e-3) dk = 0;
     const dm = (1 - fe) * dk * zoomDamp(cam.s, Math.min(W, H) * 0.95 / (2 * (g.outer + 30)));
-    lblK = lite ? 1 - fe : (1 - clamp2(dm * 4, 0, 1)) * (1 - fe);
+    lblK = lite ? 1 - fe : (1 - clamp3(dm * 4, 0, 1)) * (1 - fe);
     const settled = !busy;
-    danceK = clamp2(dm * 4, 0, 1);
+    danceK = clamp3(dm * 4, 0, 1);
     if (dm < 3e-3) {
       poses = null;
       tufts.clear();
@@ -2302,7 +2697,7 @@ function createAtlas({
     for (const n of g.leaves) {
       const c = n.fm;
       if (!c) continue;
-      const s = n.seed ??= seedOf(n.id), k = easeIO(clamp2(form.k * 1.5 - s * 0.5, 0, 1));
+      const s = n.seed ??= seedOf(n.id), k = easeIO(clamp3(form.k * 1.5 - s * 0.5, 0, 1));
       n.vx += (F.wx(F.sx0 + (c[0] + 0.5) * F.m) - n.vx) * k;
       n.vy += (F.wy(F.sy0 + (c[1] + 0.5) * F.m) - n.vy) * k;
     }
@@ -2353,7 +2748,7 @@ function createAtlas({
     if (fe < 0.05) drawOverlay(bt);
     drawLoupe();
   }
-  const grow = (bt, lvl) => clamp2(easeOutBack(clamp2((bt - lvl * 0.11) / 0.75, 0, 1)), 0, 1.2);
+  const grow = (bt, lvl) => clamp3(easeOutBack(clamp3((bt - lvl * 0.11) / 0.75, 0, 1)), 0, 1.2);
   function drawStatic(bt, part = "all") {
     const P = pal(), { cx, cy } = centre(), s = cam.s;
     ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2421,7 +2816,7 @@ function createAtlas({
           const x1 = poses && m.px != null ? m.px : X(m), y1 = poses && m.py != null ? m.py : Y(m), bx = (x0 + x1) * 0.22, by = (y0 + y1) * 0.22;
           const k = linkK, ax = x0 + (bx - x0) * k, ay = y0 + (by - y0) * k, cx2 = bx + (x1 - bx) * k, cy2 = by + (y1 - by) * k;
           ctx2.globalAlpha = (0.25 + 0.6 * w) * fo * (1 - 0.6 * danceK);
-          ctx2.strokeStyle = lens2 && lens2(m.t) || colN(m);
+          ctx2.strokeStyle = lens3 && lens3(m.t) || colN(m);
           ctx2.lineWidth = (1 + 1.6 * w) / Math.max(s, 0.35);
           ctx2.beginPath();
           ctx2.moveTo(x0, y0);
@@ -2454,7 +2849,7 @@ function createAtlas({
           if (fm[2]) r *= 1 - fe;
           else r += (F.r * (0.8 + 0.2 * Math.sin(F.t - Math.hypot(fm[0] - F.c, fm[1] - F.c) * 0.55)) - r) * fe;
         }
-        const k = (on || fm ? lens2 ? lens2(n.t) ?? P.mute : colN(n) : P.dim) + "|" + (fm ? fm[2] ? Math.round((1 - fe) * 8) / 8 : 1 : on ? Math.round(a * 8) / 8 : 0.55);
+        const k = (on || fm ? lens3 ? lens3(n.t) ?? P.mute : colN(n) : P.dim) + "|" + (fm ? fm[2] ? Math.round((1 - fe) * 8) / 8 : 1 : on ? Math.round(a * 8) / 8 : 0.55);
         let b = buckets.get(k);
         if (!b) buckets.set(k, b = []);
         b.push(x, y, r);
@@ -2505,7 +2900,7 @@ function createAtlas({
     if (part !== "dots") {
       for (const n of g.byId.values()) {
         if (n.level === 4) continue;
-        const a = (n.al ?? 1) * clamp2(gr4(n.level), 0, 1) * fo;
+        const a = (n.al ?? 1) * clamp3(gr4(n.level), 0, 1) * fo;
         if (a < 0.02) continue;
         const x = X(n), y = Y(n), c = colN(n), k = Math.max(se, 0.45), sel = n.id === focusId || n.id === hoverId;
         ctx2.globalAlpha = a;
@@ -2564,8 +2959,8 @@ function createAtlas({
         return l < m ? x + (m - l) : l + w > W - m ? x - (l + w - (W - m)) : x;
       };
       for (const n of order) {
-        const a = (n.al ?? 1) * clamp2(gr4(n.level) * 1.2 - 0.2, 0, 1) * fo;
-        const minS = [0, 0, 0.42, 0.95][n.level], fade = clamp2((se - minS) / (minS * 0.35 + 0.05), 0, 1);
+        const a = (n.al ?? 1) * clamp3(gr4(n.level) * 1.2 - 0.2, 0, 1) * fo;
+        const minS = [0, 0, 0.42, 0.95][n.level], fade = clamp3((se - minS) / (minS * 0.35 + 0.05), 0, 1);
         const k = n.level === 1 ? Math.max(lblK, 0.9) : lblK;
         if (a * fade * k < 0.05) continue;
         let x = sx(n), y = sy(n);
@@ -2627,7 +3022,7 @@ function createAtlas({
       return;
     }
     if (!G.out) G.k0 = G.k;
-    const k = sm(G.k), reach = g.outer + 30, run = reduced ? 1 : clamp2((now - G.t0) / 1100, 0, 1), R2 = reach * (1 - Math.pow(1 - run, 4)) + 1;
+    const k = sm(G.k), reach = g.outer + 30, run = reduced ? 1 : clamp3((now - G.t0) / 1100, 0, 1), R2 = reach * (1 - Math.pow(1 - run, 4)) + 1;
     const s = cam.s, px = 1 / s, c = f ? colN(f) : P.ink, FE = 90;
     ctx2.save();
     ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2669,13 +3064,13 @@ function createAtlas({
         }
         ctx2.stroke();
       }
-      const steps = [[], [], [], []];
+      const steps2 = [[], [], [], []];
       for (const n of leaves) {
         const d = (R2 - Math.hypot(n.vx, n.vy)) / FE;
-        if (d > 0) steps[Math.min(3, Math.floor(sm(Math.min(1, d)) * 4))].push(n);
+        if (d > 0) steps2[Math.min(3, Math.floor(sm(Math.min(1, d)) * 4))].push(n);
       }
       ctx2.fillStyle = c;
-      steps.forEach((list, i) => {
+      steps2.forEach((list, i) => {
         if (!list.length) return;
         const a = k * (i + 1) / 4;
         ctx2.globalAlpha = 0.12 * a;
@@ -2802,7 +3197,7 @@ function createAtlas({
       ctx2.stroke();
       ctx2.strokeStyle = c;
       ctx2.beginPath();
-      ctx2.arc(x, y, rr, -Math.PI / 2, -Math.PI / 2 + TAU3 * clamp2(playing.progress?.() ?? 0, 0, 1));
+      ctx2.arc(x, y, rr, -Math.PI / 2, -Math.PI / 2 + TAU3 * clamp3(playing.progress?.() ?? 0, 0, 1));
       ctx2.stroke();
       ctx2.fillStyle = P.ink;
       ctx2.beginPath();
@@ -2819,7 +3214,7 @@ function createAtlas({
     for (const n of pills) {
       const x = sx(n), y = sy(n), rg = R();
       if (x < -20 || x > W + 20 || y < rg.y || y > rg.y + rg.h) continue;
-      const label2 = n.name.length > 30 ? n.name.slice(0, 29) + "\u2026" : n.name, w = ctx2.measureText(label2).width + 16, h = 22;
+      const label3 = n.name.length > 30 ? n.name.slice(0, 29) + "\u2026" : n.name, w = ctx2.measureText(label3).width + 16, h = 22;
       let bx = x + 10, by = y - h - 6;
       if (bx + w > W - 6) bx = x - w - 10;
       if (by < rg.y + 4) by = y + 8;
@@ -2835,7 +3230,7 @@ function createAtlas({
       ctx2.stroke();
       ctx2.fillStyle = P.ink;
       ctx2.textAlign = "left";
-      ctx2.fillText(label2, bx + 8, by + h / 2 + 0.5);
+      ctx2.fillText(label3, bx + 8, by + h / 2 + 0.5);
     }
   }
   const ranges = /* @__PURE__ */ new Map();
@@ -2851,7 +3246,7 @@ function createAtlas({
     rings = null;
     const k = layerK(), pn = playing && g.byId.get(playing.id), L = k > 0 && pn && layersOf?.(pn.id);
     if (!L?.lanes?.length) return;
-    const x = sx(pn), y = sy(pn), prog = clamp2(playing.progress?.() ?? 0, 0, 1), now = -Math.PI / 2 + TAU3 * prog;
+    const x = sx(pn), y = sy(pn), prog = clamp3(playing.progress?.() ?? 0, 0, 1), now = -Math.PI / 2 + TAU3 * prog;
     rings = { x, y, lanes: L.lanes };
     ctx2.lineCap = "butt";
     L.lanes.forEach((ln, i) => {
@@ -3153,7 +3548,7 @@ import { useEffect as useEffect3, useMemo, useRef as useRef2, useState } from "r
 import { Button as Button2 } from "@hermes/plugin-sdk";
 import { Fragment, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
 var TONE = { error: "var(--ui-red)", refused: "var(--ui-yellow)", ok: "var(--ui-green)" };
-function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, onSame, sheet }) {
+function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, onSame, sheet, route: route2 = null, anchor = null, onAnchor = null }) {
   const text = useData(card.text?.path ?? null);
   const trace = useData(datasetId === "sessions" && !card.chips?.length ? `/traces?session=${encodeURIComponent(item.id)}&per=400` : null);
   const chips = card.chips?.length ? card.chips : topTools(trace.data?.sessions?.[0]?.events);
@@ -3181,6 +3576,38 @@ function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, on
       chips.length ? /* @__PURE__ */ jsxs2(Fragment, { children: [
         /* @__PURE__ */ jsx3("div", { className: "matlas-h", children: card.chipsLabel ?? "Top tools" }),
         /* @__PURE__ */ jsx3("div", { className: "matlas-tags", "data-testid": "card-chips", children: chips.map((c) => /* @__PURE__ */ jsx3("span", { className: "matlas-tag", children: c }, c)) })
+      ] }) : null,
+      card.sections?.map((sec) => /* @__PURE__ */ jsxs2("div", { "data-testid": `sec-${sec.id}`, children: [
+        /* @__PURE__ */ jsxs2("div", { className: "matlas-h", children: [
+          sec.title,
+          " ",
+          /* @__PURE__ */ jsx3("span", { className: "matlas-tag", "data-testid": "tier", children: sec.tag })
+        ] }),
+        sec.note ? /* @__PURE__ */ jsx3("p", { className: "matlas-note", children: sec.note }) : null,
+        /* @__PURE__ */ jsx3("ul", { className: "matlas-list", children: sec.rows.map((r, i) => /* @__PURE__ */ jsx3("li", { children: r.pick ? /* @__PURE__ */ jsxs2("button", { className: "matlas-item", onClick: () => onPick(r.pick), children: [
+          /* @__PURE__ */ jsx3("b", { children: r.text }),
+          r.sub ? /* @__PURE__ */ jsx3("span", { children: r.sub }) : null
+        ] }) : /* @__PURE__ */ jsxs2("div", { className: "matlas-item", children: [
+          /* @__PURE__ */ jsx3("b", { children: r.text }),
+          r.sub ? /* @__PURE__ */ jsx3("span", { children: r.sub }) : null
+        ] }) }, i)) })
+      ] }, sec.id)),
+      onAnchor && card.sections?.length !== void 0 && datasetId === "sessions" ? /* @__PURE__ */ jsx3("div", { className: "matlas-acts", children: /* @__PURE__ */ jsx3(Button2, { size: "sm", variant: "outline", "data-testid": "act-anchor", onClick: () => onAnchor(anchor === item.id ? null : item.id), children: anchor === item.id ? "Stop comparing" : anchor ? "Compare from here instead" : "Compare from here" }) }) : null,
+      route2 ? /* @__PURE__ */ jsxs2("div", { "data-testid": "route", children: [
+        /* @__PURE__ */ jsxs2("div", { className: "matlas-h", children: [
+          "From ",
+          route2.from,
+          " ",
+          /* @__PURE__ */ jsx3("span", { className: "matlas-tag", children: route2.found ? route2.projection : "Not recorded" })
+        ] }),
+        route2.found ? /* @__PURE__ */ jsx3("ul", { className: "matlas-list", children: route2.lines.map((s, i) => /* @__PURE__ */ jsx3("li", { children: /* @__PURE__ */ jsxs2("div", { className: "matlas-item", children: [
+          /* @__PURE__ */ jsx3("b", { children: s.text }),
+          /* @__PURE__ */ jsxs2("span", { children: [
+            s.evidence,
+            " \xB7 ",
+            s.tier
+          ] })
+        ] }) }, i)) }) : /* @__PURE__ */ jsx3("p", { className: "matlas-note", "data-testid": "route-none", children: route2.note })
       ] }) : null,
       card.rows?.length ? /* @__PURE__ */ jsxs2(Fragment, { children: [
         /* @__PURE__ */ jsx3("div", { className: "matlas-h", children: card.rowsLabel }),
@@ -3321,7 +3748,7 @@ function Timeline({ session, items, current, upTo, onPick, onClose, onOpenSessio
 import { useState as useState2 } from "react";
 import { Button as Button3, SegmentedControl, Switch } from "@hermes/plugin-sdk";
 import { Fragment as Fragment2, jsx as jsx4, jsxs as jsxs3 } from "react/jsx-runtime";
-var seg = (list) => list.map(([id, label2]) => ({ id, label: label2 }));
+var seg = (list) => list.map(([id, label3]) => ({ id, label: label3 }));
 function Opt({ title, hint, children, col, id }) {
   return /* @__PURE__ */ jsxs3("div", { className: "matlas-opt" + (col ? " col" : ""), "data-testid": id, children: [
     /* @__PURE__ */ jsxs3("div", { children: [
@@ -3447,7 +3874,8 @@ var BROUGHT = {
   skills: (d) => plural(d?.nodes?.length ?? 0, "skill or memory", "skills and memories"),
   sessions: (d) => plural(d?.sessions?.length ?? 0, "session", "sessions"),
   tools: (d) => plural(d?.tools?.length ?? 0, "tool", "tools"),
-  traces: (d) => plural(d?.events ?? 0, "event", "events")
+  traces: (d) => plural(d?.events ?? 0, "event", "events"),
+  links: (d) => plural(d?.edges?.length ?? 0, "recorded connection", "recorded connections")
 };
 function Page() {
   const { settings, setup } = useStore();
@@ -3466,6 +3894,7 @@ function Page() {
   const [replay, setReplay] = useState3(null);
   const [live, setLive] = useState3(null);
   const [same, setSame] = useState3(null);
+  const [anchor, setAnchor] = useState3(null);
   const api = useRef3(null), root = useRef3(null), sheet = useRef3(null), seen = useRef3({}), sig = useRef3({});
   const path = pathFor(id, settings, id === "traces" && traceOf ? { session: traceOf } : {});
   const on = !setup && settings.onboarded;
@@ -3473,7 +3902,8 @@ function Page() {
   const [again, setAgain] = useState3(0);
   const stages = useMemo2(() => [
     { id: "status", label: "Connect", path: "/status", count: BROUGHT.status },
-    ...shown.map((d) => ({ id: d.id, label: d.name, path: pathFor(d.id, settings), count: BROUGHT[d.id] }))
+    ...shown.map((d) => ({ id: d.id, label: d.name, path: pathFor(d.id, settings), count: BROUGHT[d.id] })),
+    ...shown.some((d) => d.id === "sessions" || d.id === "skills") ? [{ id: "links", label: "Connections", path: pathFor("links", settings), count: BROUGHT.links }] : []
   ], [settings]);
   const boot = useStages(stages, on, id, again);
   const [held, setHeld] = useState3(false);
@@ -3492,7 +3922,10 @@ function Page() {
     setAgain((n) => n + 1);
   };
   const rings = settings.arrange[id].rings;
-  const built = useMemo2(() => data ? buildView(id, data, settings) : null, [data, id, rings]);
+  const linksReady = boot.rows.some((r) => r.id === "links" && r.state === "done");
+  const linksPath = on && linksReady && (id === "sessions" || id === "skills") ? pathFor("links", settings) : null;
+  const linksData = useData(linksPath).data;
+  const built = useMemo2(() => data ? buildView(id, data, settings, { links: id === "sessions" || id === "skills" ? linksData : null }) : null, [data, id, rings, linksData]);
   const lensId = built ? lensIdFor(built, settings, id, lensWant[id]) : "path";
   const org = useMemo2(() => built ? orgFor(built, lensId) : null, [built, lensId]);
   const layout2 = useMemo2(() => layoutOf(settings), [settings.density]);
@@ -3504,6 +3937,7 @@ function Page() {
     setReplay(null);
     setPeek(null);
     setSame(null);
+    setAnchor(null);
   }, []);
   const pickDataset = (next, session = null) => {
     setWant(next);
@@ -3545,6 +3979,7 @@ function Page() {
     return () => clearInterval(t);
   }, [replay?.playing, line]);
   const item = built && picked ? built.byId.get(picked) ?? null : null;
+  const route2 = useMemo2(() => built?.explain && anchor && item && anchor !== item.id && built.byId.has(anchor) ? { from: built.byId.get(anchor).name, ...built.explain(anchor, item.id) } : null, [built, anchor, item]);
   const reading = id === "traces" && item ? item.sid : null;
   const lit = useMemo2(() => built && org ? litFor(built, org, {
     groups,
@@ -3703,7 +4138,7 @@ function Page() {
             },
             card: built.card(item)
           }
-        ) : item ? /* @__PURE__ */ jsx5(Card, { card: built.card(item), item, datasetId: id, names, sheet, onClose: () => setPicked(null), onPick: setPicked, onOpenSession: openSession, onTrace: showTrace, onSame: setSame }) : null
+        ) : item ? /* @__PURE__ */ jsx5(Card, { card: built.card(item), item, datasetId: id, names, sheet, onClose: () => setPicked(null), onPick: setPicked, onOpenSession: openSession, onTrace: showTrace, onSame: setSame, route: route2, anchor, onAnchor: setAnchor }) : null
       ] }),
       /* @__PURE__ */ jsxs4("div", { className: "matlas-foot", "data-testid": "foot", children: [
         /* @__PURE__ */ jsx5("span", { className: "grow", children: live ? /* @__PURE__ */ jsxs4("span", { className: "matlas-live", "data-testid": "live", children: [

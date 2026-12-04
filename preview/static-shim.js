@@ -14,6 +14,7 @@ export function keyFor(path, previews = null) {
   if (r === "status" || r === "graph") return r;
   if (r === "node") return `node?id=${q.get("id") ?? ""}`;
   if (r === "sessions") return `sessions?days=${days}&include=${inc}&limit=${q.get("limit") ?? "1000"}`;
+  if (r === "links") return `links?days=${days}&include=${inc}`;
   if (r === "tools") return `tools?days=${days}&include=${inc}&previews=${p === "1" ? "1" : "0"}`;
   if (r === "traces") {
     if (q.get("session")) return `traces?session=${q.get("session")}&previews=${p === "1" ? "1" : "0"}&per=${q.get("per") ?? "400"}`;

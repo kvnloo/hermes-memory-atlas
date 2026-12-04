@@ -9,9 +9,9 @@ export const DATASETS = [
 // Ring orders and lenses a data set offers before its data has loaded (the adapters own the real lists).
 export const ARRANGE = {
   skills: { rings: [["purpose", "Purpose → family → origin"], ["origin", "Origin → purpose → family"]],
-    lenses: [["path", "Rings"], ["purpose", "Purposes"], ["origin", "Origin"], ["time", "Time"], ["use", "Use"]] },
+    lenses: [["path", "Rings"], ["purpose", "Purposes"], ["origin", "Origin"], ["declared", "Declared vs loaded"], ["time", "Time"], ["use", "Use"]] },
   sessions: { rings: [["source", "Source → model → week"], ["model", "Model → source → week"], ["week", "Week → source → model"]],
-    lenses: [["path", "Rings"], ["source", "Source"], ["model", "Model"], ["time", "Time"], ["size", "Size"], ["tokens", "Tokens"], ["cost", "Cost"]] },
+    lenses: [["path", "Rings"], ["source", "Source"], ["model", "Model"], ["lineage", "Lineage"], ["trouble", "Trouble"], ["time", "Time"], ["size", "Size"], ["tokens", "Tokens"], ["cost", "Cost"]] },
   tools: { rings: [["toolset", "Toolset → use → failures"], ["use", "Use → toolset → failures"], ["health", "Failures → toolset → use"]],
     lenses: [["path", "Rings"], ["toolset", "Toolset"], ["use", "Use"], ["health", "Failures"], ["recency", "Recency"], ["reach", "Reach"]] },
   traces: { rings: [["session", "Session → turn → kind"], ["kind", "Kind → session → turn"]],
@@ -61,6 +61,7 @@ export const layoutOf = (s) => (s.density === "compact" ? { rows: 9, spacing: 12
 // The backend path for a data set under these settings (the only thing settings change on the wire).
 export function pathFor(id, s, extra = {}) {
   if (id === "skills") return "/graph";
+  if (id === "links") { const l = new URLSearchParams(); l.set("days", s.window === "all" ? "0" : s.window); const i = Object.entries(s.include).filter(([, v]) => v).map(([k]) => k); if (i.length) l.set("include", i.join(",")); return `/links?${l}`; }
   const q = new URLSearchParams();
   q.set("days", s.window === "all" ? "0" : s.window);
   const inc = Object.entries(s.include).filter(([, v]) => v).map(([k]) => k);

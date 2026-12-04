@@ -10,8 +10,9 @@ import { lensFor } from "./settings.js";
 export const BUILD = { skills: buildSkills, sessions: buildSessions, tools: buildTools, traces: buildTraces };
 
 // One data set under the user's settings: the ring order comes from onboarding.
-export function buildView(id, payload, settings) {
-  const built = BUILD[id](payload, { rings: settings.arrange[id].rings });
+// extras: { links } the /links payload, when it has been read (recorded connections, descriptors, evidence)
+export function buildView(id, payload, settings, extras = {}) {
+  const built = BUILD[id](payload, { rings: settings.arrange[id].rings, links: extras.links ?? null });
   measure(built.items, built.adapter); // percentiles for metric lenses (item.p)
   built.byId = new Map(built.items.map((t) => [t.id, t]));
   built.leafOrder = leafOrder(built.adapter);

@@ -8,7 +8,7 @@ import { fmtTime } from "../datasets/common.js";
 
 const TONE = { error: "var(--ui-red)", refused: "var(--ui-yellow)", ok: "var(--ui-green)" };
 
-export function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, onSame, sheet }) {
+export function Card({ card, item, datasetId, names, onClose, onPick, onOpenSession, onTrace, onSame, sheet, route = null, anchor = null, onAnchor = null }) {
   // both come through the page's cache (src/data.js): a card opened twice reads once
   const text = useData(card.text?.path ?? null);
   const trace = useData(datasetId === "sessions" && !(card.chips?.length) ? `/traces?session=${encodeURIComponent(item.id)}&per=400` : null);
@@ -25,6 +25,13 @@ export function Card({ card, item, datasetId, names, onClose, onPick, onOpenSess
         : text.error ? <p className="matlas-note">The text could not be read.</p> : <Skeleton lines={6} />) : null}
       {!chips.length && trace.loading ? <><div className="matlas-h">{card.chipsLabel ?? "Top tools"}</div><Skeleton lines={4} chips /></> : null}
       {chips.length ? <><div className="matlas-h">{card.chipsLabel ?? "Top tools"}</div><div className="matlas-tags" data-testid="card-chips">{chips.map((c) => <span key={c} className="matlas-tag">{c}</span>)}</div></> : null}
+      {card.sections?.map((sec) => <div key={sec.id} data-testid={`sec-${sec.id}`}><div className="matlas-h">{sec.title} <span className="matlas-tag" data-testid="tier">{sec.tag}</span></div>
+        {sec.note ? <p className="matlas-note">{sec.note}</p> : null}
+        <ul className="matlas-list">{sec.rows.map((r, i) => <li key={i}>{r.pick ? <button className="matlas-item" onClick={() => onPick(r.pick)}><b>{r.text}</b>{r.sub ? <span>{r.sub}</span> : null}</button>
+          : <div className="matlas-item"><b>{r.text}</b>{r.sub ? <span>{r.sub}</span> : null}</div>}</li>)}</ul></div>)}
+      {onAnchor && card.sections?.length !== undefined && datasetId === "sessions" ? <div className="matlas-acts"><Button size="sm" variant="outline" data-testid="act-anchor" onClick={() => onAnchor(anchor === item.id ? null : item.id)}>{anchor === item.id ? "Stop comparing" : anchor ? "Compare from here instead" : "Compare from here"}</Button></div> : null}
+      {route ? <div data-testid="route"><div className="matlas-h">From {route.from} <span className="matlas-tag">{route.found ? route.projection : "Not recorded"}</span></div>
+        {route.found ? <ul className="matlas-list">{route.lines.map((s, i) => <li key={i}><div className="matlas-item"><b>{s.text}</b><span>{s.evidence} · {s.tier}</span></div></li>)}</ul> : <p className="matlas-note" data-testid="route-none">{route.note}</p>}</div> : null}
       {card.rows?.length ? <><div className="matlas-h">{card.rowsLabel}</div><ul className="matlas-list" data-testid="card-rows">{card.rows.map((r, i) => <li key={i}>
         <button className="matlas-item" onClick={() => onTrace(r.trace)} title="Show this session's trace"><b>{r.tone ? <i style={{ background: TONE[r.tone] ?? "var(--ui-text-quaternary)" }} /> : null}{r.title}</b><span>{r.sub}</span></button></li>)}</ul></> : null}
       {links.length ? <><div className="matlas-h">Linked</div><div className="matlas-tags" data-testid="card-links">{links.map((id) => <button key={id} className="matlas-tag" onClick={() => onPick(id)}>{names.get(id)}</button>)}</div></> : null}

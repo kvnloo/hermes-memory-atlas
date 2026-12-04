@@ -83,6 +83,29 @@ What the data can and cannot say:
 |---|---|---|---|---|
 | ![](docs/media/skills-hold.png) | ![](docs/media/skills-filter.png) | ![](docs/media/skills-replay.png) | ![](docs/media/skills-light.png) | ![](docs/media/mobile-skills.png) |
 
+## Recorded connections
+
+The sessions and skills maps read one more backend route, `GET /links` (read-only, same cache as the others), and build a
+typed graph from it with the engine's `graph.js` (`src/links.js`). Every edge carries the row, message id or file it came
+from and a tier; nothing is inferred from timing or text similarity, and a missing link reads "not recorded", never "root".
+
+| Edge | Tier | Evidence |
+|---|---|---|
+| `spawned_by` session to parent | Recorded | `sessions.parent_session_id` |
+| `loaded` session to skill | Recorded | the `skill_view` message id and count |
+| `declares` skill to skill | Declared | `related_skills` in the author's `SKILL.md` (missing targets are named) |
+| `holds` session to attempt, `refused_by` attempt to rule | Recorded | the result's message id; the error text begins `BLOCKED` |
+| `retries` later attempt to earlier attempt | Order | same tool, identical arguments, after a flagged result (a repeat, not a cause) |
+
+What it adds on the map: **Lineage** and **Trouble** sorts (sessions), **Declared vs loaded** (skills), per-session descriptors
+(`flagged`, `blocks`, `retries`; unknown stays unknown), arcs from the selected dot to its recorded parent and children,
+card sections that quote the evidence (Recorded / Declared / Order / Hypothesis), a **Compare from here** step that runs
+`route` over the lineage, friction or know-how projection and says how two things connect, and a "Similar" list from
+`neighbours` with a stated reason (resemblance only, tagged Hypothesis). A skill most sessions load (and a redacted one)
+is kept out of routes. "Flagged" means the stored result reads as an error; it is not a verdict.
+
+![](docs/media/links-trouble.png)
+
 ## Privacy and disclosure
 
 - **Reads**, for the active profile only (the Hermes home the backend runs in), and only when the page is open:

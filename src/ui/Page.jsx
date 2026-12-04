@@ -22,6 +22,7 @@ const BROUGHT = {
   sessions: (d) => plural(d?.sessions?.length ?? 0, "session", "sessions"),
   tools: (d) => plural(d?.tools?.length ?? 0, "tool", "tools"),
   traces: (d) => plural(d?.events ?? 0, "event", "events"),
+  links: (d) => plural(d?.edges?.length ?? 0, "recorded connection", "recorded connections"),
 };
 
 export function Page() {
@@ -41,6 +42,7 @@ export function Page() {
   const [replay, setReplay] = useState(null);           // { pos, playing }
   const [live, setLive] = useState(null);
   const [same, setSame] = useState(null);               // sessions: the runs of one task (ids), lit alone
+  const [anchor, setAnchor] = useState(null);           // "Compare from here": the dot a connection is explained from
   const api = useRef(null), root = useRef(null), sheet = useRef(null), seen = useRef({}), sig = useRef({});
 
   const path = pathFor(id, settings, id === "traces" && traceOf ? { session: traceOf } : {});
@@ -49,20 +51,26 @@ export function Page() {
   // the first load, step by step: the backend, the data set on screen, then the other data sets behind it
   const [again, setAgain] = useState(0);
   const stages = useMemo(() => [{ id: "status", label: "Connect", path: "/status", count: BROUGHT.status },
-    ...shown.map((d) => ({ id: d.id, label: d.name, path: pathFor(d.id, settings), count: BROUGHT[d.id] }))], [settings]);
+    ...shown.map((d) => ({ id: d.id, label: d.name, path: pathFor(d.id, settings), count: BROUGHT[d.id] })),
+    ...(shown.some((d) => d.id === "sessions" || d.id === "skills") ? [{ id: "links", label: "Connections", path: pathFor("links", settings), count: BROUGHT.links }] : [])], [settings]);
   const boot = useStages(stages, on, id, again);
   const [held, setHeld] = useState(false);              // the finished bar stays a moment, so its result can be read
   useEffect(() => { if (boot.busy) { setHeld(true); return; } const t = setTimeout(() => setHeld(false), 1400); return () => clearTimeout(t); }, [boot.busy]);
   const loading = on && (boot.busy || held);
   const retry = () => { load(path, { force: true }).catch(() => {}); setAgain((n) => n + 1); };
   const rings = settings.arrange[id].rings;
-  const built = useMemo(() => (data ? buildView(id, data, settings) : null), [data, id, rings]);
+  // recorded connections (edges, descriptors, evidence) for the sessions and skills maps; the map draws without them and redraws when they land
+  // read after the staged load has fetched them (the backend answers one request at a time), never in front of the map
+  const linksReady = boot.rows.some((r) => r.id === "links" && r.state === "done");
+  const linksPath = on && linksReady && (id === "sessions" || id === "skills") ? pathFor("links", settings) : null;
+  const linksData = useData(linksPath).data;
+  const built = useMemo(() => (data ? buildView(id, data, settings, { links: id === "sessions" || id === "skills" ? linksData : null }) : null), [data, id, rings, linksData]);
   const lensId = built ? lensIdFor(built, settings, id, lensWant[id]) : "path";
   const org = useMemo(() => (built ? orgFor(built, lensId) : null), [built, lensId]);
   const layout = useMemo(() => layoutOf(settings), [settings.density]);
 
   // a new data set or sort starts unfiltered
-  const reset = useCallback(() => { setGroups(new Set()); setPins(new Set()); setSinceOn(false); setPicked(null); setReplay(null); setPeek(null); setSame(null); }, []);
+  const reset = useCallback(() => { setGroups(new Set()); setPins(new Set()); setSinceOn(false); setPicked(null); setReplay(null); setPeek(null); setSame(null); setAnchor(null); }, []);
   const pickDataset = (next, session = null) => { setWant(next); remember("dataset", next); setTraceOf(session); reset(); };
   const pickSort = (l) => { setLensWant((w) => ({ ...w, [id]: l })); setGroups(new Set()); };
 
@@ -95,6 +103,8 @@ export function Page() {
   }, [replay?.playing, line]);
 
   const item = built && picked ? built.byId.get(picked) ?? null : null;
+  // how the anchor dot and the picked one connect on the record (lineage, friction, know-how), or "no recorded connection"
+  const route = useMemo(() => (built?.explain && anchor && item && anchor !== item.id && built.byId.has(anchor) ? { from: built.byId.get(anchor).name, ...built.explain(anchor, item.id) } : null), [built, anchor, item]);
   // traces: while one session's timeline is open, the other sessions step back (their dots and names dim)
   const reading = id === "traces" && item ? item.sid : null;
   const lit = useMemo(() => (built && org ? litFor(built, org, { groups, pins, since: sinceOn ? since : null, replay: replay ? line.slice(0, replay.pos).map((t) => t.id) : null,
@@ -162,7 +172,7 @@ export function Page() {
         </div> : null}
         {session ? <Timeline session={session} items={built.bySession.get(session.id) ?? []} current={item.id} upTo={replay ? replay.pos - 1 : null} onPick={setPicked} onClose={() => setPicked(null)} onOpenSession={openSession} sheet={sheet}
             colorOf={(t) => { const G = kindOrg?.byId[kindOrg.of(t)]; return G ? (mode === "dark" ? G.night : G.color) : "var(--ui-text-quaternary)"; }} card={built.card(item)} />
-          : item ? <Card card={built.card(item)} item={item} datasetId={id} names={names} sheet={sheet} onClose={() => setPicked(null)} onPick={setPicked} onOpenSession={openSession} onTrace={showTrace} onSame={setSame} /> : null}
+          : item ? <Card card={built.card(item)} item={item} datasetId={id} names={names} sheet={sheet} onClose={() => setPicked(null)} onPick={setPicked} onOpenSession={openSession} onTrace={showTrace} onSame={setSame} route={route} anchor={anchor} onAnchor={setAnchor} /> : null}
       </div>
       <div className="matlas-foot" data-testid="foot">
         <span className="grow">{live ? <span className="matlas-live" data-testid="live">● {live.name}{live.n > 1 ? ` and ${live.n - 1} more` : ""} just changed</span>

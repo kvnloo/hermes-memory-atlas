@@ -5,6 +5,7 @@
 import { WHEEL, WHEEL_BY_ID, classify, PROOF } from "../taxonomy.js";
 import { RAMP, TIME_BANDS, timeBand, band } from "../palette.js";
 import { assemble, pretty, fmtDate } from "./common.js";
+import { buildLinks, TIER_NOTE } from "../links.js";
 
 const ORIGINS = {
   agent: band("agent", "Agent-made", "#7ee0c8", "#1f8a72", "the agent wrote it"), learn: band("learn", "Taught", "#e0a6ff", "#9a3fc4", "you taught it"),
@@ -21,6 +22,13 @@ export function buildSkills(graph, opts = {}) {
   const nodes = (graph?.nodes ?? []).filter((n) => n && n.id);
   const adj = new Map(), link = (a, b) => { if (!adj.has(a)) adj.set(a, new Set()); adj.get(a).add(b); };
   for (const e of graph?.edges ?? []) { link(e.source, e.target); link(e.target, e.source); }
+  // the authors' related_skills, from /links (the learning graph may carry none): direct links between skills on this map
+  const L = opts.links ? buildLinks(opts.links, []) : null, bare = (id) => String(id).replace(/^skill:/, "");
+  const ids = new Set(nodes.map((n) => n.id));
+  const declares = L ? L.edges.filter((e) => e.type === "declares") : [];
+  for (const e of declares) { const a = bare(e.from), b = bare(e.to); if (ids.has(a) && ids.has(b)) { link(a, b); link(b, a); } }
+  const dOut = (id) => declares.filter((e) => bare(e.from) === id), dIn = (id) => declares.filter((e) => bare(e.to) === id);
+  const loadedIn = (id) => L?.nodes.get(`skill:${id}`)?.m?.loadSessions ?? null;
   const related = (id) => [...(adj.get(id) ?? [])];
   // purpose: skills by their words; memories by the majority wedge of the skills they link to
   const wedge = new Map();
@@ -53,6 +61,10 @@ export function buildSkills(graph, opts = {}) {
     },
     orders: [{ id: "purpose", name: "Purpose → family → origin", rings: ["purpose", "family", "origin"] }, { id: "origin", name: "Origin → purpose → family", rings: ["origin", "purpose", "family"] }],
     lenses: () => [
+      ...(L ? [{ id: "declared", name: "Declared vs loaded", legend: "what authors link ↔ what sessions loaded", none: "Memories",
+        groups: [["both", "Linked and loaded", "an author links it and a session loaded it"], ["linked", "Linked, not loaded", "an author links it; no session in the window loaded it"], ["loaded", "Loaded, not linked", "sessions loaded it; no author links it"], ["neither", "Neither", "no link and no load recorded"]]
+          .map(([id, name, ask], i) => ({ id, name, ask, color: `rgb(${RAMP.ember[i].map((c) => Math.round(c * 0.72))})`, night: `rgb(${RAMP.ember[i]})` })),
+        of: (t) => { if (t.kind === "memory") return null; const l = dOut(t.id).length + dIn(t.id).length > 0, s = (loadedIn(t.id) ?? 0) > 0; return l && s ? "both" : l ? "linked" : s ? "loaded" : "neither"; } }] : []),
       { id: "time", name: "Time", legend: "long ago ↔ just now", groups: [...TIME_BANDS].reverse(), of: (t) => timeBand(t.row.timestamp, latest) },
       { id: "use", name: "Use", legend: "never ↔ constantly", groups: USE.map(([id, name], i) => ({ id, name, color: `rgb(${RAMP.ember[i].map((c) => Math.round(c * 0.72))})`, night: `rgb(${RAMP.ember[i]})`, ask: name.toLowerCase() })),
         of: (t) => (t.row.kind === "memory" ? null : USE[useBand(t.row)][0]), none: "Memories" },
@@ -63,13 +75,22 @@ export function buildSkills(graph, opts = {}) {
       born: n.createdAt ?? n.timestamp ?? 0, m: { uses: n.kind === "memory" ? null : n.useCount ?? 0 }, pinned: !!n.pinned, proof: PROOF.test(String(n.id)) }),
   };
   const built = assemble(spec, nodes, opts);
+  const sectionsFor = (t) => {
+    const out = [], on = (id) => built.byId?.has(id) || ids.has(id), mk = (e, id) => { const n = L.nodes.get(`skill:${id}`); return { text: `${id}${n?.state === "missing" ? " (no SKILL.md in this home)" : ""}`, sub: e.evidence, pick: on(id) ? id : null }; };
+    const o = dOut(t.id), i = dIn(t.id);
+    if (o.length) out.push({ id: "declares", title: "Declares related", tag: "Declared", note: TIER_NOTE.Declared, rows: o.map((e) => mk(e, bare(e.to))) });
+    if (i.length) out.push({ id: "declared_by", title: "Declared by", tag: "Declared", note: TIER_NOTE.Declared, rows: i.map((e) => mk(e, bare(e.from))) });
+    const n = loadedIn(t.id), node = L.nodes.get(`skill:${t.id}`);
+    if (n != null) out.push({ id: "loaded", title: "Loaded in sessions", tag: "Recorded", note: node?.hub ? "loaded by most sessions: left out of routes and similarity" : "a load, not proof the skill was used or helped", rows: [{ text: `${n} ${n === 1 ? "session" : "sessions"} in this window`, sub: `${L.coverage.skill_calls ?? 0} skill_view calls read, ${L.coverage.redacted_calls ?? 0} opaque` }] });
+    return out;
+  };
   return {
-    ...built, related, source: graph?.source ?? "core",
+    ...built, links: L, related, source: graph?.source ?? "core",
     pins: [{ id: "proof", label: "Proof skills", test: (t) => t.proof }, { id: "memories", label: "Memories", test: (t) => t.kind === "memory" }],
     card: (t) => ({
       kicker: [built.adapter.groups.find((G) => G.id === t.path[0][0])?.name, t.kind === "memory" ? "memory" : ORIGINS[originOf(t.row)].name].filter(Boolean).join(" · "),
       title: t.name, meta: t.kind === "memory" ? [`saved ${fmtDate(t.ts)}`] : [`${t.row.useCount ?? 0} ${t.row.useCount === 1 ? "use" : "uses"}`, `learned ${fmtDate(t.born)}`, `last active ${fmtDate(t.ts)}`],
-      note: t.row.description, text: { path: `/node?id=${encodeURIComponent(t.id)}` }, links: related(t.id),
+      note: t.row.description, sections: L && t.kind !== "memory" ? sectionsFor(t) : [], text: { path: `/node?id=${encodeURIComponent(t.id)}` }, links: related(t.id),
     }),
   };
 }

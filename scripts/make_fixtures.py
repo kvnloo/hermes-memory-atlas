@@ -1,6 +1,6 @@
 """Regenerate test/fixtures/*.json: the backend's answers for a synthetic seeded home.
 
-    <hermes python> scripts/make_fixtures.py
+    <hermes python> scripts/make_fixtures.py [name ...]      (names limit which fixtures are rewritten, e.g. links)
 
 Seeds a temp HERMES_HOME (scripts/seed_home.py, fixed seed, invented names), calls every route once and
 writes the payloads the frontend tests and the offline preview read. Nothing real is read.
@@ -22,6 +22,7 @@ CALLS = {
     "sessions": "/sessions?days=0&limit=5000",
     "tools": "/tools?days=0&previews=1",
     "traces": "/traces?days=0&previews=1",
+    "links": "/links?days=0",
 }
 
 
@@ -44,12 +45,17 @@ def main() -> None:
     client = TestClient(app)
     dest = ROOT / "test" / "fixtures"
     dest.mkdir(parents=True, exist_ok=True)
+    only = set(sys.argv[1:])
     for name, path in CALLS.items():
+        if only and name not in only:
+            continue
         r = client.get("/api/plugins/memory-atlas" + path)
         r.raise_for_status()
         data = r.json()
         (dest / f"{name}.json").write_text(json.dumps(data, separators=(",", ":"), sort_keys=True) + "\n")
         print(name, len(json.dumps(data)))
+    if only:
+        return
     graph = json.loads((dest / "graph.json").read_text())
     texts = {}
     for n in graph["nodes"][:12] + [n for n in graph["nodes"] if n.get("kind") == "memory"][:6]:

@@ -324,6 +324,7 @@ def warm(everything: bool = False) -> None:
     if everything:
         for days in (30, 0):
             jobs += [(("sessions", days, "", 5000, 0), ("db",), lambda d=days: _sessions(d, "", 5000, 0)),
+                     (("links", days, ""), ("db", "skills"), lambda d=days: _links(d, "")),
                      (("tools", days, "", 400, False, 8), ("db",), lambda d=days: _tools(d, "", 400, False, 8)),
                      (("traces", "", 12, days, "", False, 400, False), ("db",), lambda d=days: _traces("", 12, d, "", False, 400, False))]
     for key, deps, fn in jobs:
@@ -918,3 +919,227 @@ async def traces(request: Request, session: str = "", n: int = 12, days: int = 3
     a = (session[:4000], _clamp(n, 1, MAX_TRACE_SESSIONS, 12), _clamp(days, 0, 36500, 30), include[:60],
          p in ("1", "true", "all"), _clamp(per, 10, 2000, 400), True if p == "results" else "failures" if p == "failures" else False)
     return await _serve(request, ("traces", *a), ("db",), lambda: _traces(*a))
+
+
+# --- /links: recorded connections between sessions, skills and refused attempts -------------------
+#
+# The edges of the typed graph the page builds with the engine's graph.js. Every edge carries the row it came
+# from (a session row, a message id, a SKILL.md path) and a tier that says how strong the evidence is. Nothing here
+# is inferred from timing or text similarity: a missing link stays missing ("not recorded"), never a guess.
+#   spawned_by  child session -> parent session    sessions.parent_session_id                          Recorded
+#   loaded      session -> skill                   a skill_view tool call (first message id, count)    Recorded
+#   declares    skill -> skill                     related_skills in the author's SKILL.md             Declared
+#   holds       session -> attempt                 the tool result's message id                        Recorded
+#   refused_by  attempt -> guard rule              the result text begins BLOCKED (quoted)             Recorded
+#   retries     later attempt -> earlier attempt   same tool, identical arguments, after a flagged     Order
+#               result in the same session (it says the call was repeated, not that the task failed)
+# "Flagged" is a reading of the stored result (error field, non-zero exit code, success false), not a verdict.
+
+REDACTED_SKILLS = frozenset({"custom-skill"})  # the public demo's stand-in for a skill that is not bundled: opaque, never a node to route through
+HUB_SHARE = 0.15                                # a skill loaded by more than this share of sessions connects everything: marked hub
+MAX_ATTEMPTS = 3000
+
+
+def _related(md: Path) -> list[str]:
+    """related_skills of one SKILL.md (inline list or a block list), wherever it sits in the frontmatter."""
+    try:
+        head = md.read_text(encoding="utf-8-sig", errors="replace")[:4000]
+    except OSError:
+        return []
+    m = re.match(r"^\ufeff?---\s*\n(.*?)\n---\s*(\n|$)", head, re.S)
+    fm = m.group(1) if m else ""
+    hit = re.search(r"^([ \t]*)related_skills[ \t]*:[ \t]*(.*)$", fm, re.M)
+    if not hit:
+        return []
+    rest = hit.group(2).strip()
+    if rest.startswith("["):
+        names = rest.strip("[]").split(",")
+    else:
+        names, indent = [], len(hit.group(1))
+        for line in fm[hit.end():].splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            if len(line) - len(line.lstrip()) < indent or not s.startswith("-"):
+                break
+            names.append(s.lstrip("- "))
+    out: list[str] = []
+    for n in names:
+        n = n.strip().strip("\"'")
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
+def _flag(content: Any) -> Optional[str]:
+    """None = not flagged or unreadable; 'blocked' = the result's error begins BLOCKED; 'error' = another structured failure."""
+    s = content if isinstance(content, str) else ""
+    if not s.startswith("{"):
+        return None
+    try:
+        obj = json.loads(s)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    err = obj.get("error")
+    if isinstance(err, str) and err.lstrip().upper().startswith("BLOCKED"):
+        return "blocked"
+    code = obj.get("exit_code")
+    if (err not in (None, "", False)) or (isinstance(code, int) and not isinstance(code, bool) and code != 0) or obj.get("success") is False:
+        return "error"
+    return None
+
+
+def _rule_key(tool: str, content: str) -> tuple[str, str]:
+    try:
+        text = str(json.loads(content).get("error") or "")
+    except (ValueError, AttributeError):
+        text = content
+    body = _WS.sub(" ", text.split(":", 1)[-1]).strip()
+    return f"rule:{tool}:{hashlib.blake2s(body[:80].lower().encode(), digest_size=4).hexdigest()}", _clip(body, 90)
+
+
+def _links(days: int, include: str) -> dict[str, Any]:
+    nodes: dict[str, dict[str, Any]] = {}
+    edges: list[dict[str, Any]] = []
+    per: dict[str, dict[str, int]] = {}
+    cov: dict[str, Any] = {"sessions": 0, "parents": 0, "children": 0, "skill_calls": 0, "redacted_calls": 0, "results": 0, "flagged": 0, "blocked": 0,
+                          "declarations": 0, "missing_targets": 0, "attempts": 0, "retries": 0}
+    files = _skill_files()
+    meta, usage = _skill_meta(files), _usage()
+    loads: dict[tuple[str, str], list[Any]] = {}
+    with _db() as con:
+        sids: list[str] = []
+        cols: set[str] = set()
+        if con is not None:
+            cols = _cols(con, "sessions")
+            where, args = _session_filter(cols, days, include)
+            _window(con, days)
+            sids = [r[0] for r in con.execute(f"SELECT id FROM sessions WHERE {where}", args)]
+        cov["sessions"] = len(sids)
+        sset = set(sids)
+        if con is not None and sids and "parent_session_id" in cols:
+            # children are looked up from the parents in the window, whatever the subagent switch hides
+            for i in range(0, len(sids), 400):
+                part = sids[i:i + 400]
+                for r in con.execute(f"SELECT id, parent_session_id, source, title FROM sessions WHERE parent_session_id IN ({','.join('?' * len(part))})", part):
+                    cov["children"] += 1
+                    if r["id"] not in sset:
+                        nodes[r["id"]] = {"id": r["id"], "type": "session", "label": _clip(r["title"], 80) or f"Session {str(r['id'])[-6:]}", "state": "off-map", "source": r["source"]}
+                    edges.append({"from": r["id"], "to": r["parent_session_id"], "type": "spawned_by", "tier": "Recorded",
+                                  "evidence": f"sessions.parent_session_id of {r['id']}", "src": {"row": "sessions", "id": r["id"]}, "n": 1})
+        flagged_sessions: set[str] = set()
+        if con is not None and sids:
+            for i in range(0, len(sids), 400):
+                part = sids[i:i + 400]
+                q = ",".join("?" * len(part))
+                for r in con.execute(f"SELECT id, session_id, tool_calls FROM messages WHERE role='assistant' AND tool_calls LIKE '%skill_view%' AND session_id IN ({q}) ORDER BY id", part):
+                    for c in _calls(r["tool_calls"]):
+                        if c["name"] != "skill_view":
+                            continue
+                        try:
+                            a = json.loads(c["args"]) if isinstance(c["args"], str) else c["args"]
+                        except ValueError:
+                            a = None
+                        name = a.get("name") if isinstance(a, dict) else None
+                        if not isinstance(name, str) or not name.strip():
+                            continue
+                        cov["skill_calls"] += 1
+                        cov["redacted_calls"] += name.strip() in REDACTED_SKILLS
+                        slot = loads.setdefault((r["session_id"], name.strip()), [r["id"], 0])
+                        slot[1] += 1
+                # results that read as failed: only those sessions get the attempt pass below
+                for r in con.execute(f"SELECT session_id FROM messages WHERE role='tool' AND (content LIKE '{{%error%' OR content LIKE '%exit_code%' OR content LIKE '%\"success\": false%') AND session_id IN ({q}) GROUP BY session_id", part):
+                    flagged_sessions.add(r[0])
+                cov["results"] += con.execute(f"SELECT COUNT(*) FROM messages WHERE role='tool' AND session_id IN ({q})", part).fetchone()[0]
+            fl = sorted(flagged_sessions)
+            for i in range(0, len(fl), 100):
+                part = fl[i:i + 100]
+                rows = con.execute(f"SELECT id, session_id, role, tool_calls, tool_call_id, tool_name, substr(content, 1, 2000) AS content FROM messages WHERE session_id IN ({','.join('?' * len(part))}) AND role IN ('assistant','tool') ORDER BY session_id, id", part).fetchall()
+                by: dict[str, list[Any]] = {}
+                for r in rows:
+                    by.setdefault(r["session_id"], []).append(r)
+                for sid, msgs in by.items():
+                    calls: dict[str, dict[str, Any]] = {}
+                    seen: dict[tuple[str, str], dict[str, Any]] = {}  # (tool, arguments) -> the latest flagged attempt made with them
+                    st = per.setdefault(sid, {"results": 0, "flagged": 0, "blocks": 0, "retries": 0})
+                    for r in msgs:
+                        if r["role"] == "assistant":
+                            for c in _calls(r["tool_calls"]):
+                                if c["id"]:
+                                    a = c["args"] if isinstance(c["args"], str) else json.dumps(c["args"], sort_keys=True, default=str)
+                                    calls[c["id"]] = {"tool": c["name"], "args": a, "mid": r["id"]}
+                            continue
+                        st["results"] += 1
+                        call = calls.get(r["tool_call_id"] or "")
+                        kind = _flag(r["content"])
+                        key = (call["tool"], call["args"]) if call else None
+                        prior = seen.get(key) if key else None
+                        tool = r["tool_name"] or (call or {}).get("tool") or "tool"
+                        node = f"attempt:{r['id']}"
+
+                        def ensure(nid: str, rid: Any, state: str, tname: str) -> bool:
+                            if nid in nodes:
+                                return True
+                            if cov["attempts"] >= MAX_ATTEMPTS:
+                                return False
+                            nodes[nid] = {"id": nid, "type": "attempt", "label": f"{tname} call, message {rid}", "state": state}
+                            cov["attempts"] += 1
+                            edges.append({"from": sid, "to": nid, "type": "holds", "tier": "Recorded", "evidence": f"result message {rid}", "src": {"message_id": rid}, "n": 1})
+                            return True
+
+                        if kind:
+                            st["flagged"] += 1
+                            st["blocks"] += kind == "blocked"
+                        if kind == "blocked" and ensure(node, r["id"], kind, tool):
+                            rid, label = _rule_key(tool, r["content"])
+                            nodes.setdefault(rid, {"id": rid, "type": "rule", "label": label, "state": "quoted"})
+                            edges.append({"from": node, "to": rid, "type": "refused_by", "tier": "Recorded", "evidence": f"result message {r['id']} begins BLOCKED", "src": {"message_id": r["id"]}, "n": 1})
+                            cov["blocked"] += 1
+                        # the same call, identical arguments, after a flagged result: a repeat (order only; it may have succeeded)
+                        if prior is not None and ensure(prior["node"], prior["rid"], prior["state"], prior["tool"]) and ensure(node, r["id"], kind or "ok", tool):
+                            st["retries"] += 1
+                            cov["retries"] += 1
+                            edges.append({"from": node, "to": prior["node"], "type": "retries", "tier": "Order",
+                                          "evidence": f"same {key[0]} call, identical arguments, message {call['mid']} after result {prior['rid']}" + ("" if kind else ", result not flagged"),
+                                          "src": {"message_id": call["mid"]}, "n": 1})
+                        if key:
+                            if kind:
+                                seen[key] = {"node": node, "rid": r["id"], "state": kind, "tool": tool}
+                            else:
+                                seen.pop(key, None)
+            cov["flagged"] = sum(v["flagged"] for v in per.values())
+    # skills: loaded edges (one per session and skill), then the author's declarations
+    viewed = {n for (_s, n) in loads}
+    share: dict[str, set[str]] = {}
+    for (s, n) in loads:
+        share.setdefault(n, set()).add(s)
+    for (s, n), (mid, count) in sorted(loads.items()):
+        edges.append({"from": s, "to": f"skill:{n}", "type": "loaded", "tier": "Recorded", "evidence": f"skill_view at message {mid}" + (f", {count} times" if count > 1 else ""),
+                      "src": {"message_id": mid}, "n": count})
+        slot = per.setdefault(s, {"results": 0, "flagged": 0, "blocks": 0, "retries": 0})
+        slot["skills"] = slot.get("skills", 0) + 1
+    declared = {name: rel for name, md in files.items() if (rel := _related(md))}
+    for name in set(meta) | viewed | set(declared):
+        state = "redacted" if name in REDACTED_SKILLS else "installed" if name in meta else "viewed-only"
+        used = _clamp((usage.get(name) or {}).get("use_count"), 0, 10**9, 0) if name in meta else None
+        hub = cov["sessions"] > 0 and len(share.get(name, ())) > HUB_SHARE * cov["sessions"]
+        nodes[f"skill:{name}"] = {"id": f"skill:{name}", "type": "skill", "label": name, "state": state, "hub": bool(hub),
+                                  "m": {"loadSessions": len(share.get(name, ())), "declaresOut": len(declared.get(name, [])), "uses": used}}
+    for name, rel in declared.items():
+        rel_path = files[name].relative_to(get_hermes_home()).as_posix()
+        for t in rel:
+            cov["declarations"] += 1
+            if f"skill:{t}" not in nodes:
+                cov["missing_targets"] += 1
+                nodes[f"skill:{t}"] = {"id": f"skill:{t}", "type": "skill", "label": t, "state": "missing", "hub": False, "m": {"loadSessions": 0}}
+            edges.append({"from": f"skill:{name}", "to": f"skill:{t}", "type": "declares", "tier": "Declared", "evidence": f"{rel_path} related_skills", "src": {"path": rel_path}, "n": 1})
+    cov["parents"] = len({e["to"] for e in edges if e["type"] == "spawned_by"})
+    return {"nodes": list(nodes.values()), "edges": edges, "sessions": per, "coverage": cov, "hubShare": HUB_SHARE, "version": 1}
+
+
+@router.get("/links")
+async def links(request: Request, days: int = 30, include: str = ""):
+    a = (_clamp(days, 0, 36500, 30), include[:60])
+    return await _serve(request, ("links", *a), ("db", "skills"), lambda: _links(*a))

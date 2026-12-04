@@ -368,7 +368,7 @@ try {
     await L.page.waitForSelector(tid("setup-skip"));
     await L.page.click(tid("setup-skip"));
     await L.page.waitForSelector(tid("loading") + " " + tid("progress"));
-    assert.equal(await L.page.locator(tid("loading") + " " + tid("stage")).count(), 5, "connect + four data sets");
+    assert.equal(await L.page.locator(tid("loading") + " " + tid("stage")).count(), 6, "connect + four data sets + the recorded connections");
     assert.equal(await L.page.locator(tid("bar")).first().getAttribute("role"), "progressbar");
     await shot(L.page, "loading.png");
     // sample the bar until it is gone: steps done, the bar's value, whether the map is drawn yet
@@ -385,21 +385,21 @@ try {
     const done = seen.map((s) => s.done), now = seen.map((s) => s.now);
     assert.deepEqual(done, [...done].sort((a, b) => a - b), "steps only go forward: " + done);
     assert.deepEqual(now, [...now].sort((a, b) => a - b), "the bar only goes forward: " + now);
-    assert.deepEqual([...new Set(done)].filter((d) => d > 0 && d < 5).length >= 3, true, "the steps were seen one by one: " + [...new Set(done)]);
-    assert.equal(done.at(-1), 5); assert.equal(now.at(-1), 100);
-    const order = ["status", "skills", "sessions", "tools", "traces"], walked = [...new Set(seen.map((s) => s.stage).filter(Boolean))];
-    assert.deepEqual(walked, order.slice(order.length - walked.length), "the steps run in the listed order: " + walked);
+    assert.deepEqual([...new Set(done)].filter((d) => d > 0 && d < 6).length >= 3, true, "the steps were seen one by one: " + [...new Set(done)]);
+    assert.equal(done.at(-1), 6); assert.equal(now.at(-1), 100);
+    const order = ["status", "skills", "sessions", "tools", "traces", "links"], walked = [...new Set(seen.map((s) => s.stage).filter(Boolean))];
+    { let at = -1; assert.ok(walked.every((w) => (at = order.indexOf(w, at + 1)) >= 0), "the steps run in the listed order: " + walked); }
     assert.ok(walked.length >= 4, "most steps were seen in flight: " + walked);
     const first = seen.find((s) => s.ready === "1");
     assert.ok(first && first.done <= 2 && first.compact, "the map is drawn after the first data set, while the rest still load: " + JSON.stringify(first));
     assert.equal(await L.page.locator(tid("progress")).count(), 0, "the bar is gone when the load is over");
-    assert.equal(await L.$.attr("loaded"), "5/5");
+    assert.equal(await L.$.attr("loaded"), "6/6");
     await shot(L.page, "loaded.png");
   });
   await step("no request is sent twice: the other data sets were fetched behind the first, and switching reuses them", async () => {
     const before = [...L.asked];
     assert.equal(new Set(before).size, before.length, "duplicates in the first load: " + before);
-    assert.equal(before.length, 5, "status + four data sets: " + before);
+    assert.equal(before.length, 6, "status + four data sets + the recorded connections: " + before);
     for (const id of ["sessions", "tools", "traces", "skills", "sessions"]) { await L.$.dataset(id); assert.ok((await num(L.$, "count")) > 0); }
     assert.deepEqual(L.asked, before, "a view switch asks the backend nothing");
     assert.equal(await L.page.locator(tid("progress")).count(), 0);
@@ -428,7 +428,7 @@ try {
     await E.page.unroute("**/api/plugins/memory-atlas/**");
     await E.page.click(tid("error") + " " + tid("retry"));
     await E.$.ready();
-    await E.page.waitForFunction((s) => document.querySelector(s).dataset.loaded === "5/5", E.$.rootSel);
+    await E.page.waitForFunction((s) => document.querySelector(s).dataset.loaded === "6/6", E.$.rootSel);
     assert.ok((await num(E.$, "count")) > 0);
   });
   await E.ctx.close();

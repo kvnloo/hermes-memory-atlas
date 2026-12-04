@@ -51,7 +51,7 @@ def api():
 def test_routes_are_get_only_and_named():
     m = api()
     routes = {r.path: r.methods for r in m.router.routes}
-    assert set(routes) == {"/status", "/graph", "/node", "/sessions", "/tools", "/traces"}
+    assert set(routes) == {"/status", "/graph", "/node", "/sessions", "/tools", "/traces", "/links"}
     assert all(methods == {"GET"} for methods in routes.values())
 
 
@@ -231,6 +231,56 @@ def test_fast_enough_on_the_seed():
     t0 = time.time()
     m._sessions(0, "subagent,cron,hidden", 5000, 0); m._tools(0, "subagent,cron,hidden", 2000, False, 8); m._traces("", 40, 0, "subagent,cron,hidden", False, 400)
     assert time.time() - t0 < 5
+
+
+def test_links_are_recorded_edges_with_evidence_and_tiers():
+    m = api()
+    L = m._links(0, "subagent,cron,hidden")
+    cov = L["coverage"]
+    assert cov["sessions"] == 301 and L["version"] == 1
+    types = {e["type"] for e in L["edges"]}
+    assert {"spawned_by", "holds", "retries"} <= types, types
+    assert all(e["evidence"] and e["tier"] in ("Recorded", "Declared", "Order") and e["src"] for e in L["edges"])
+    ends = {n["id"] for n in L["nodes"]}
+    # every edge end is a node the payload holds, or a session row the page already has
+    assert all(e["from"] in ends or not e["from"].startswith(("attempt:", "rule:", "skill:")) for e in L["edges"])
+    assert all(e["to"] in ends or not e["to"].startswith(("attempt:", "rule:", "skill:")) for e in L["edges"])
+    # a parent link is the sessions row, nothing inferred
+    import sqlite3
+    con = sqlite3.connect(_STATE["home"] / "state.db")
+    kids = con.execute("SELECT id, parent_session_id FROM sessions WHERE parent_session_id IN (SELECT id FROM sessions)").fetchall()
+    assert {(e["from"], e["to"]) for e in L["edges"] if e["type"] == "spawned_by"} == set(kids)
+    # the stuck run repeats the same call after a flagged result: Order-tier retries, with both message ids
+    stuck = L["sessions"]["synth-stuck"]
+    assert stuck["flagged"] == 6 and stuck["retries"] == 3 and stuck["results"] == 6
+    rep = [e for e in L["edges"] if e["type"] == "retries"]
+    assert rep and all(e["tier"] == "Order" and "identical arguments" in e["evidence"] for e in rep)
+    assert cov["retries"] == len(rep)
+
+
+def test_links_flag_block_and_rule_reading():
+    m = api()
+    assert m._flag(json.dumps({"error": "BLOCKED: execute_code runs arbitrary local Python"})) == "blocked"
+    assert m._flag(json.dumps({"output": "x", "exit_code": 1})) == "error"
+    assert m._flag(json.dumps({"output": "x", "exit_code": 0, "error": None})) is None
+    assert m._flag("plain text that says error and BLOCKED") is None  # unstructured text is not read: no guessing
+    assert m._flag(None) is None
+    r = json.dumps({"error": "BLOCKED: git clone into ~/src is outside the tracked roots"})
+    assert m._rule_key("terminal", r) == m._rule_key("terminal", r) and m._rule_key("terminal", r)[0].startswith("rule:terminal:")
+
+
+def test_links_read_related_skills_inline_nested_and_block_lists():
+    m = api()
+    d = Path(tempfile.mkdtemp(prefix="matlas-rel-"))
+    for name, body in {"a": "metadata:\n  hermes:\n    related_skills: [pdf, 'arxiv']\n", "b": "related_skills:\n  - one\n  - two\nname: b\n", "c": "name: c\n"}.items():
+        (d / f"{name}.md").write_text(f"---\nname: {name}\n{body}---\n\n# {name}\n")
+    assert m._related(d / "a.md") == ["pdf", "arxiv"] and m._related(d / "b.md") == ["one", "two"] and m._related(d / "c.md") == []
+
+
+def test_links_route_is_cached_and_fast():
+    m = api()
+    assert "/links" in {r.path for r in m.router.routes}
+    t0 = time.time(); m._links(0, ""); assert time.time() - t0 < 5
 
 
 def test_zz_home_is_unchanged_after_every_route():

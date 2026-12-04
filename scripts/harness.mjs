@@ -34,9 +34,9 @@ export async function startHarness({ home = null, python = process.env.HERMES_PY
   proc.kill("SIGTERM"); throw new Error("harness server did not start:\n" + log);
 }
 
-// Headless Chromium. CHROMIUM_ARGS adds launch flags for hosts where the stock launch fails (for example
+// Headless Chromium. CHROME_PATH runs an installed Chrome instead of Playwright's download. CHROMIUM_ARGS adds launch flags for hosts where the stock launch fails (for example
 // "--no-sandbox --in-process-gpu" when the caller itself runs inside an OS sandbox).
-export const launch = (chromium, opts = {}) => chromium.launch({ headless: true, args: (process.env.CHROMIUM_ARGS ?? "").split(/\s+/).filter(Boolean), ...opts });
+export const launch = (chromium, opts = {}) => chromium.launch({ headless: true, args: (process.env.CHROMIUM_ARGS ?? "").split(/\s+/).filter(Boolean), ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), ...opts });
 
 // Drive the page the way the tests and the tour both need.
 export const page$ = (page) => {
