@@ -1,4 +1,7 @@
 name: memory-atlas
-version: 0.1.0
-description: Learned skills and memories on the Sound Atlas radial map (desktop page + learning-graph backend).
+version: 0.2.0
+description: "Skills, memories, sessions, tool calls and event traces on a zoomable radial map, with a setup flow that decides what is drawn (desktop page + read-only backend)."
 author: Kevin Rajan
+license: GPL-3.0-only
+homepage: https://github.com/kvnloo/hermes-memory-atlas
+requires_hermes: ">=0.23.0"
