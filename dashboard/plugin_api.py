@@ -979,6 +979,11 @@ def _flag(content: Any) -> Optional[str]:
     try:
         obj = json.loads(s)
     except ValueError:
+        # a result cut at the read limit is not valid JSON: read only what its head states outright
+        if re.match(r'^\{\s*("status"\s*:\s*"error"\s*,\s*)?"error"\s*:\s*"\s*BLOCKED', s, re.I):
+            return "blocked"
+        if re.search(r'"success"\s*:\s*false|"exit_code"\s*:\s*-?[1-9]\d*\s*[,}]', s[:1500]) or re.match(r'^\{\s*"error"\s*:\s*"[^"]', s):
+            return "error"
         return None
     if not isinstance(obj, dict):
         return None
@@ -1005,7 +1010,7 @@ def _links(days: int, include: str) -> dict[str, Any]:
     edges: list[dict[str, Any]] = []
     per: dict[str, dict[str, int]] = {}
     cov: dict[str, Any] = {"sessions": 0, "parents": 0, "children": 0, "skill_calls": 0, "redacted_calls": 0, "results": 0, "flagged": 0, "blocked": 0,
-                          "declarations": 0, "missing_targets": 0, "attempts": 0, "retries": 0}
+                          "declarations": 0, "missing_targets": 0, "attempts": 0, "retries": 0, "classifiable": 0, "own_parents": 0}
     files = _skill_files()
     meta, usage = _skill_meta(files), _usage()
     loads: dict[tuple[str, str], list[Any]] = {}
@@ -1029,6 +1034,19 @@ def _links(days: int, include: str) -> dict[str, Any]:
                         nodes[r["id"]] = {"id": r["id"], "type": "session", "label": _clip(r["title"], 80) or f"Session {str(r['id'])[-6:]}", "state": "off-map", "source": r["source"]}
                     edges.append({"from": r["id"], "to": r["parent_session_id"], "type": "spawned_by", "tier": "Recorded",
                                   "evidence": f"sessions.parent_session_id of {r['id']}", "src": {"row": "sessions", "id": r["id"]}, "n": 1})
+        if con is not None and sids and "parent_session_id" in cols:
+            # a mapped session's own parent, even when the parent is outside the window or filtered out of the map
+            have = {(e["from"], e["to"]) for e in edges if e["type"] == "spawned_by"}
+            for i in range(0, len(sids), 400):
+                part = sids[i:i + 400]
+                for r in con.execute(f"SELECT s.id, s.parent_session_id, p.source AS psource, p.title AS ptitle FROM sessions s LEFT JOIN sessions p ON p.id = s.parent_session_id WHERE s.id IN ({','.join('?' * len(part))}) AND s.parent_session_id IS NOT NULL", part):
+                    if (r["id"], r["parent_session_id"]) in have:
+                        continue
+                    cov["own_parents"] += 1
+                    if r["parent_session_id"] not in sset and r["parent_session_id"] not in nodes:
+                        nodes[r["parent_session_id"]] = {"id": r["parent_session_id"], "type": "session", "label": _clip(r["ptitle"], 80) or f"Session {str(r['parent_session_id'])[-6:]}", "state": "off-map", "source": r["psource"]}
+                    edges.append({"from": r["id"], "to": r["parent_session_id"], "type": "spawned_by", "tier": "Recorded",
+                                  "evidence": f"sessions.parent_session_id of {r['id']}", "src": {"row": "sessions", "id": r["id"]}, "n": 1})
         flagged_sessions: set[str] = set()
         if con is not None and sids:
             for i in range(0, len(sids), 400):
@@ -1050,9 +1068,11 @@ def _links(days: int, include: str) -> dict[str, Any]:
                         slot = loads.setdefault((r["session_id"], name.strip()), [r["id"], 0])
                         slot[1] += 1
                 # results that read as failed: only those sessions get the attempt pass below
-                for r in con.execute(f"SELECT session_id FROM messages WHERE role='tool' AND (content LIKE '{{%error%' OR content LIKE '%exit_code%' OR content LIKE '%\"success\": false%') AND session_id IN ({q}) GROUP BY session_id", part):
+                for r in con.execute(f"SELECT session_id FROM messages WHERE role='tool' AND (content LIKE '{{%error%' OR content LIKE '%exit_code%' OR content LIKE '%\"success\": false%' OR content LIKE '%\"success\":false%') AND session_id IN ({q}) GROUP BY session_id", part):
                     flagged_sessions.add(r[0])
-                cov["results"] += con.execute(f"SELECT COUNT(*) FROM messages WHERE role='tool' AND session_id IN ({q})", part).fetchone()[0]
+                n_res, n_struct = con.execute(f"SELECT COUNT(*), COALESCE(SUM(content LIKE '{{%'), 0) FROM messages WHERE role='tool' AND session_id IN ({q})", part).fetchone()
+                cov["results"] += n_res
+                cov["classifiable"] += n_struct  # results stored as structured JSON: the only ones a flag is read from
             fl = sorted(flagged_sessions)
             for i in range(0, len(fl), 100):
                 part = fl[i:i + 100]

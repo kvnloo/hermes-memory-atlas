@@ -33,8 +33,8 @@ export function buildSessions(payload, opts = {}) {
       ...(L ? [
         { id: "lineage", name: "Lineage", legend: "who spawned whom, as recorded", of: lineageOf,
           groups: grp([["spawned", "Spawned others", "has recorded child sessions"], ["child", "Spawned by another", "has a recorded parent"], ["orphan", "Subagent, parent not recorded", "a subagent with no parent id in the store"], ["top", "Top-level", "not a subagent"]]) },
-        { id: "trouble", name: "Trouble", legend: "flagged = the stored result reads as an error, not a verdict", of: troubleOf,
-          groups: grp([["blocked", "Refused by a guard", "a result began BLOCKED"], ["retried", "Repeated a flagged call", "same tool, same arguments, after a flagged result"], ["flagged", "Had flagged results", "a result read as an error"], ["clean", "No flagged result", "none read as an error"], ["none", "No tool calls", "nothing to read"]]) },
+        { id: "trouble", name: "Trouble", legend: `flagged = a structured result reads as an error, not a verdict (${L.coverage.classifiable ?? "?"} of ${L.coverage.results ?? "?"} results are structured; the rest are not read)`, of: troubleOf,
+          groups: grp([["blocked", "Refused by a guard", "a result began BLOCKED"], ["retried", "Repeated a flagged call", "same tool, same arguments, after a flagged result"], ["flagged", "Had flagged results", "a result read as an error"], ["clean", "No flagged result", "no structured result read as an error"], ["none", "No tool calls", "nothing to read"]]) },
       ] : []),
       ...(hasCost ? [{ id: "cost", name: "Cost", legend: "cheap ↔ costly", key: "cost", bands: ["Cheapest", "Cheap", "Medium", "Costly", "Costliest"], stops: RAMP.coin, color: true, none: "No cost recorded" }] : []),
     ],
@@ -60,7 +60,7 @@ export function buildSessions(payload, opts = {}) {
     if (rows2.length) out.push({ id: "lineage", title: "Lineage", tag: "Recorded", note: `${TIER_NOTE.Recorded}. Only ${cov.children ?? 0} spawn links are recorded in this window; a missing parent is not recorded, never "root"`, rows: rows2 });
     const fr = friction(L, t.id);
     if (d && d.flagged) out.push({ id: "friction", title: "Friction", tag: fr.some((a) => a.repeat) ? "Recorded · Order" : "Recorded",
-      note: `${d.flagged} of ${d.results} results read as errors (flagged, not a verdict)${d.blocks ? ` · ${d.blocks} refused by a guard` : ""}`,
+      note: `${d.flagged} of ${d.results} results read as errors (flagged, not a verdict; only structured results are read)${d.blocks ? ` · ${d.blocks} refused by a guard` : ""}`,
       rows: fr.slice(0, 8).map((a) => ({ text: a.rule ? `${a.name} was refused by: ${a.rule.label}` : `${a.name} ${a.state === "error" ? "returned an error" : ""}`.trim() + (a.repeat ? ", a repeat of an earlier flagged call" : ""), sub: a.rule?.evidence ?? a.repeat?.evidence })) });
     const sk = skillsOf(L, t.id);
     if (sk.length) out.push({ id: "skills", title: "Skills loaded", tag: "Recorded", note: "a load, not proof the skill was used or helped",

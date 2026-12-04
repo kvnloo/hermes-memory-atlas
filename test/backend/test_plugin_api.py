@@ -256,6 +256,7 @@ def test_links_are_recorded_edges_with_evidence_and_tiers():
     rep = [e for e in L["edges"] if e["type"] == "retries"]
     assert rep and all(e["tier"] == "Order" and "identical arguments" in e["evidence"] for e in rep)
     assert cov["retries"] == len(rep)
+    assert 0 < cov["classifiable"] <= cov["results"]
 
 
 def test_links_flag_block_and_rule_reading():
@@ -265,6 +266,12 @@ def test_links_flag_block_and_rule_reading():
     assert m._flag(json.dumps({"output": "x", "exit_code": 0, "error": None})) is None
     assert m._flag("plain text that says error and BLOCKED") is None  # unstructured text is not read: no guessing
     assert m._flag(None) is None
+    # a result cut at the read limit is not valid JSON: its head still states a block or a non-zero exit outright
+    cut = '{"status": "error", "error": "BLOCKED: execute_code runs arbitrary local Python (including subprocess calls that bypass' + "x" * 50
+    assert m._flag(cut) == "blocked"
+    assert m._flag('{"output": "' + "y" * 100 + '", "exit_code": 2, "stderr": "' + "z" * 80) == "error"
+    assert m._flag('{"output": "' + "y" * 100 + '", "exit_code": 0, "stderr": "' + "z" * 80) is None
+    assert m._flag('{"success":false,"error":"x"}') == "error"
     r = json.dumps({"error": "BLOCKED: git clone into ~/src is outside the tracked roots"})
     assert m._rule_key("terminal", r) == m._rule_key("terminal", r) and m._rule_key("terminal", r)[0].startswith("rule:terminal:")
 

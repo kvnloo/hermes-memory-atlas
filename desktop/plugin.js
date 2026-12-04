@@ -770,15 +770,18 @@ function neighbours(seed, pool, scorers2, { k = 8, whyAt = 0.6, fallback = "clos
 var KINDS = {
   spawned_by: { role: "source", verb: ["was spawned by", "spawned"] },
   refused_by: { role: "source", verb: ["was refused by", "refused"] },
-  retries: { role: "source", verb: ["repeated", "was repeated by"] },
+  // order only: a repeat is not recorded derivation, so it never enters a chain (chains walk "source" edges only)
+  retries: { role: "link", verb: ["repeated", "was repeated by"] },
   holds: { role: "part", verb: ["holds", "is part of"] },
   loaded: { role: "link", verb: ["loaded", "was loaded by"] },
   declares: { role: "link", verb: ["declares", "is declared by"] }
 };
 var PROJECTIONS = {
   lineage: { name: "Lineage", types: ["spawned_by"], depth: 8 },
-  friction: { name: "Friction", types: ["holds", "refused_by", "retries"], depth: 6 },
-  knowhow: { name: "Know-how", types: ["loaded", "declares"], depth: 4 }
+  friction: { name: "Friction", types: ["holds", "refused_by", "retries"], depth: 4 },
+  knowhow: { name: "Know-how", types: ["loaded", "declares"], depth: 4 },
+  // lens and neighbours only: never a route
+  declared: { name: "Declared", types: ["declares"], depth: 4 }
 };
 var TIER_NOTE = { Recorded: "recorded in the store", Declared: "the author lists it", Order: "order only: it says the call came again, not why" };
 var skillName = (id) => String(id).replace(/^skill:/, "");
@@ -818,7 +821,8 @@ function sentence(L, path, start) {
 var label = (L, id) => L.nodes.get(id)?.label ?? skillName(id);
 function explain(L, a, b) {
   if (a === b) return { found: false, same: true, lines: [] };
-  for (const name of ["lineage", "friction", "knowhow"]) {
+  const names = L.nodes.get(a)?.type === "skill" && L.nodes.get(b)?.type === "skill" ? ["declared"] : ["lineage", "friction"];
+  for (const name of names) {
     const G = L.G[name], P = PROJECTIONS[name];
     if (!G.byId.has(a) || !G.byId.has(b)) continue;
     const path = route(G, a, b, { maxDepth: P.depth });
@@ -932,20 +936,25 @@ function buildSkills(graph, opts = {}) {
   const L = opts.links ? buildLinks(opts.links, []) : null, bare = (id) => String(id).replace(/^skill:/, "");
   const ids = new Set(nodes.map((n) => n.id));
   const declares = L ? L.edges.filter((e) => e.type === "declares") : [];
+  const dec = /* @__PURE__ */ new Map(), dlink = (a, b) => {
+    if (!dec.has(a)) dec.set(a, /* @__PURE__ */ new Set());
+    dec.get(a).add(b);
+  };
   for (const e of declares) {
     const a = bare(e.from), b = bare(e.to);
     if (ids.has(a) && ids.has(b)) {
-      link(a, b);
-      link(b, a);
+      dlink(a, b);
+      dlink(b, a);
     }
   }
   const dOut = (id) => declares.filter((e) => bare(e.from) === id), dIn = (id) => declares.filter((e) => bare(e.to) === id);
   const loadedIn = (id) => L?.nodes.get(`skill:${id}`)?.m?.loadSessions ?? null;
-  const related = (id) => [...adj.get(id) ?? []];
+  const related = (id) => [...(dec.size ? dec : adj).get(id) ?? []];
+  const graphLinked = (id) => [...adj.get(id) ?? []];
   const wedge = /* @__PURE__ */ new Map();
   for (const n of nodes) if (n.kind !== "memory") wedge.set(n.id, classify(n) ?? "build");
   for (const n of nodes) if (n.kind === "memory") {
-    const votes = [...count(related(n.id).map((id) => wedge.get(id)).filter(Boolean)).entries()].sort((a, b) => b[1] - a[1] || WHEEL_BY_ID[a[0]].i - WHEEL_BY_ID[b[0]].i)[0];
+    const votes = [...count(graphLinked(n.id).map((id) => wedge.get(id)).filter(Boolean)).entries()].sort((a, b) => b[1] - a[1] || WHEEL_BY_ID[a[0]].i - WHEEL_BY_ID[b[0]].i)[0];
     wedge.set(n.id, votes?.[0] ?? classify({ id: "", description: n.label }) ?? "agents");
   }
   const gN = count(nodes.map((n) => wedge.get(n.id))), key = (n) => String(n.id).split(/[-_:]/)[0] || n.id;
@@ -997,10 +1006,12 @@ function buildSkills(graph, opts = {}) {
         name: "Declared vs loaded",
         legend: "what authors link \u2194 what sessions loaded",
         none: "Memories",
-        groups: [["both", "Linked and loaded", "an author links it and a session loaded it"], ["linked", "Linked, not loaded", "an author links it; no session in the window loaded it"], ["loaded", "Loaded, not linked", "sessions loaded it; no author links it"], ["neither", "Neither", "no link and no load recorded"]].map(([id, name, ask], i) => ({ id, name, ask, color: `rgb(${RAMP.ember[i].map((c) => Math.round(c * 0.72))})`, night: `rgb(${RAMP.ember[i]})` })),
+        groups: [["both", "Linked and loaded", "an author links it and a session loaded it"], ["linked", "Linked, no load seen", "an author links it; none of the sessions on this map loaded it by a name this home knows (opaque loads and hidden sessions are not counted)"], ["loaded", "Loaded, not linked", "sessions on this map loaded it; no author links it"], ["neither", "Neither seen", "no link and no load seen"], ["unread", "Load count not read", "the connections pass has no count for it"]].map(([id, name, ask], i) => ({ id, name, ask, color: `rgb(${RAMP.ember[Math.min(i, 4)].map((c) => Math.round(c * 0.72))})`, night: `rgb(${RAMP.ember[Math.min(i, 4)]})` })),
         of: (t) => {
           if (t.kind === "memory") return null;
-          const l = dOut(t.id).length + dIn(t.id).length > 0, s = (loadedIn(t.id) ?? 0) > 0;
+          const n = loadedIn(t.id);
+          if (n == null) return "unread";
+          const l = dOut(t.id).length + dIn(t.id).length > 0, s = n > 0;
           return l && s ? "both" : l ? "linked" : s ? "loaded" : "neither";
         }
       }] : [],
@@ -1119,9 +1130,9 @@ function buildSessions(payload, opts = {}) {
         {
           id: "trouble",
           name: "Trouble",
-          legend: "flagged = the stored result reads as an error, not a verdict",
+          legend: `flagged = a structured result reads as an error, not a verdict (${L.coverage.classifiable ?? "?"} of ${L.coverage.results ?? "?"} results are structured; the rest are not read)`,
           of: troubleOf,
-          groups: grp([["blocked", "Refused by a guard", "a result began BLOCKED"], ["retried", "Repeated a flagged call", "same tool, same arguments, after a flagged result"], ["flagged", "Had flagged results", "a result read as an error"], ["clean", "No flagged result", "none read as an error"], ["none", "No tool calls", "nothing to read"]])
+          groups: grp([["blocked", "Refused by a guard", "a result began BLOCKED"], ["retried", "Repeated a flagged call", "same tool, same arguments, after a flagged result"], ["flagged", "Had flagged results", "a result read as an error"], ["clean", "No flagged result", "no structured result read as an error"], ["none", "No tool calls", "nothing to read"]])
         }
       ] : [],
       ...hasCost ? [{ id: "cost", name: "Cost", legend: "cheap \u2194 costly", key: "cost", bands: ["Cheapest", "Cheap", "Medium", "Costly", "Costliest"], stops: RAMP.coin, color: true, none: "No cost recorded" }] : []
@@ -1166,7 +1177,7 @@ function buildSessions(payload, opts = {}) {
       id: "friction",
       title: "Friction",
       tag: fr.some((a) => a.repeat) ? "Recorded \xB7 Order" : "Recorded",
-      note: `${d.flagged} of ${d.results} results read as errors (flagged, not a verdict)${d.blocks ? ` \xB7 ${d.blocks} refused by a guard` : ""}`,
+      note: `${d.flagged} of ${d.results} results read as errors (flagged, not a verdict; only structured results are read)${d.blocks ? ` \xB7 ${d.blocks} refused by a guard` : ""}`,
       rows: fr.slice(0, 8).map((a) => ({ text: a.rule ? `${a.name} was refused by: ${a.rule.label}` : `${a.name} ${a.state === "error" ? "returned an error" : ""}`.trim() + (a.repeat ? ", a repeat of an earlier flagged call" : ""), sub: a.rule?.evidence ?? a.repeat?.evidence }))
     });
     const sk = skillsOf(L, t.id);

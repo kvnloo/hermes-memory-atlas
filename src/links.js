@@ -12,15 +12,17 @@ import { neighbours } from "atlas-engine/core/similar";
 export const KINDS = {
   spawned_by: { role: "source", verb: ["was spawned by", "spawned"] },
   refused_by: { role: "source", verb: ["was refused by", "refused"] },
-  retries: { role: "source", verb: ["repeated", "was repeated by"] },
+  // order only: a repeat is not recorded derivation, so it never enters a chain (chains walk "source" edges only)
+  retries: { role: "link", verb: ["repeated", "was repeated by"] },
   holds: { role: "part", verb: ["holds", "is part of"] },
   loaded: { role: "link", verb: ["loaded", "was loaded by"] },
   declares: { role: "link", verb: ["declares", "is declared by"] },
 };
 export const PROJECTIONS = {
   lineage: { name: "Lineage", types: ["spawned_by"], depth: 8 },
-  friction: { name: "Friction", types: ["holds", "refused_by", "retries"], depth: 6 },
-  knowhow: { name: "Know-how", types: ["loaded", "declares"], depth: 4 },
+  friction: { name: "Friction", types: ["holds", "refused_by", "retries"], depth: 4 },
+  knowhow: { name: "Know-how", types: ["loaded", "declares"], depth: 4 },   // lens and neighbours only: never a route
+  declared: { name: "Declared", types: ["declares"], depth: 4 },
 };
 export const TIER_NOTE = { Recorded: "recorded in the store", Declared: "the author lists it", Order: "order only: it says the call came again, not why" };
 
@@ -69,7 +71,10 @@ const label = (L, id) => L.nodes.get(id)?.label ?? skillName(id);
 // How two things connect on the record: the first projection that holds a path, or an honest "no recorded connection".
 export function explain(L, a, b) {
   if (a === b) return { found: false, same: true, lines: [] };
-  for (const name of ["lineage", "friction", "knowhow"]) {
+  // Lineage, then a shared guard rule. Never the know-how graph: two sessions that loaded the same skill are co-loaded, not
+  // connected. Two skills compare on the authors' declared links only.
+  const names = L.nodes.get(a)?.type === "skill" && L.nodes.get(b)?.type === "skill" ? ["declared"] : ["lineage", "friction"];
+  for (const name of names) {
     const G = L.G[name], P = PROJECTIONS[name];
     if (!G.byId.has(a) || !G.byId.has(b)) continue;
     const path = route(G, a, b, { maxDepth: P.depth });

@@ -26,15 +26,18 @@ export function buildSkills(graph, opts = {}) {
   const L = opts.links ? buildLinks(opts.links, []) : null, bare = (id) => String(id).replace(/^skill:/, "");
   const ids = new Set(nodes.map((n) => n.id));
   const declares = L ? L.edges.filter((e) => e.type === "declares") : [];
-  for (const e of declares) { const a = bare(e.from), b = bare(e.to); if (ids.has(a) && ids.has(b)) { link(a, b); link(b, a); } }
+  // arcs and "Linked" show one type: the authors' declared links when /links has any, else the learning graph's own edges
+  const dec = new Map(), dlink = (a, b) => { if (!dec.has(a)) dec.set(a, new Set()); dec.get(a).add(b); };
+  for (const e of declares) { const a = bare(e.from), b = bare(e.to); if (ids.has(a) && ids.has(b)) { dlink(a, b); dlink(b, a); } }
   const dOut = (id) => declares.filter((e) => bare(e.from) === id), dIn = (id) => declares.filter((e) => bare(e.to) === id);
   const loadedIn = (id) => L?.nodes.get(`skill:${id}`)?.m?.loadSessions ?? null;
-  const related = (id) => [...(adj.get(id) ?? [])];
+  const related = (id) => [...((dec.size ? dec : adj).get(id) ?? [])];
+  const graphLinked = (id) => [...(adj.get(id) ?? [])]; // memories vote for a wedge through the learning graph, whatever the arcs show
   // purpose: skills by their words; memories by the majority wedge of the skills they link to
   const wedge = new Map();
   for (const n of nodes) if (n.kind !== "memory") wedge.set(n.id, classify(n) ?? "build");
   for (const n of nodes) if (n.kind === "memory") {
-    const votes = [...count(related(n.id).map((id) => wedge.get(id)).filter(Boolean)).entries()].sort((a, b) => b[1] - a[1] || WHEEL_BY_ID[a[0]].i - WHEEL_BY_ID[b[0]].i)[0];
+    const votes = [...count(graphLinked(n.id).map((id) => wedge.get(id)).filter(Boolean)).entries()].sort((a, b) => b[1] - a[1] || WHEEL_BY_ID[a[0]].i - WHEEL_BY_ID[b[0]].i)[0];
     wedge.set(n.id, votes?.[0] ?? classify({ id: "", description: n.label }) ?? "agents");
   }
   // family: a name prefix that holds 1/12 of its wedge (3+), else "more"
@@ -62,9 +65,9 @@ export function buildSkills(graph, opts = {}) {
     orders: [{ id: "purpose", name: "Purpose → family → origin", rings: ["purpose", "family", "origin"] }, { id: "origin", name: "Origin → purpose → family", rings: ["origin", "purpose", "family"] }],
     lenses: () => [
       ...(L ? [{ id: "declared", name: "Declared vs loaded", legend: "what authors link ↔ what sessions loaded", none: "Memories",
-        groups: [["both", "Linked and loaded", "an author links it and a session loaded it"], ["linked", "Linked, not loaded", "an author links it; no session in the window loaded it"], ["loaded", "Loaded, not linked", "sessions loaded it; no author links it"], ["neither", "Neither", "no link and no load recorded"]]
-          .map(([id, name, ask], i) => ({ id, name, ask, color: `rgb(${RAMP.ember[i].map((c) => Math.round(c * 0.72))})`, night: `rgb(${RAMP.ember[i]})` })),
-        of: (t) => { if (t.kind === "memory") return null; const l = dOut(t.id).length + dIn(t.id).length > 0, s = (loadedIn(t.id) ?? 0) > 0; return l && s ? "both" : l ? "linked" : s ? "loaded" : "neither"; } }] : []),
+        groups: [["both", "Linked and loaded", "an author links it and a session loaded it"], ["linked", "Linked, no load seen", "an author links it; none of the sessions on this map loaded it by a name this home knows (opaque loads and hidden sessions are not counted)"], ["loaded", "Loaded, not linked", "sessions on this map loaded it; no author links it"], ["neither", "Neither seen", "no link and no load seen"], ["unread", "Load count not read", "the connections pass has no count for it"]]
+          .map(([id, name, ask], i) => ({ id, name, ask, color: `rgb(${RAMP.ember[Math.min(i, 4)].map((c) => Math.round(c * 0.72))})`, night: `rgb(${RAMP.ember[Math.min(i, 4)]})` })),
+        of: (t) => { if (t.kind === "memory") return null; const n = loadedIn(t.id); if (n == null) return "unread"; const l = dOut(t.id).length + dIn(t.id).length > 0, s = n > 0; return l && s ? "both" : l ? "linked" : s ? "loaded" : "neither"; } }] : []),
       { id: "time", name: "Time", legend: "long ago ↔ just now", groups: [...TIME_BANDS].reverse(), of: (t) => timeBand(t.row.timestamp, latest) },
       { id: "use", name: "Use", legend: "never ↔ constantly", groups: USE.map(([id, name], i) => ({ id, name, color: `rgb(${RAMP.ember[i].map((c) => Math.round(c * 0.72))})`, night: `rgb(${RAMP.ember[i]})`, ask: name.toLowerCase() })),
         of: (t) => (t.row.kind === "memory" ? null : USE[useBand(t.row)][0]), none: "Memories" },

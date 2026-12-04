@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildLinks, explain, lineage, friction, skillsOf, similar, descriptors, KINDS, PROJECTIONS } from "../src/links.js";
+import { chains } from "atlas-engine/core/graph";
 import { buildView, check, orgFor, sorts, legend, litFor } from "../src/model.js";
 import { normalize } from "../src/settings.js";
 
@@ -25,7 +26,8 @@ test("every edge is evidenced and tiered, and the demo counts are the recorded o
   assert.equal(count("declares"), 56);
   assert.equal(LINKS.coverage.missing_targets, 9);
   assert.equal(count("refused_by"), LINKS.coverage.blocked);
-  assert.equal(LINKS.coverage.blocked, 89);
+  // 89 parse as whole JSON; 41 more are not valid JSON but state BLOCKED outright at their head, and are read from it
+  assert.equal(LINKS.coverage.blocked, 130);
   // order, declared and recorded stay apart; similarity and tool succession are never edges
   assert.ok(LINKS.edges.filter((e) => e.type === "retries").every((e) => e.tier === "Order"));
   assert.ok(LINKS.edges.filter((e) => e.type === "declares").every((e) => e.tier === "Declared"));
@@ -70,6 +72,36 @@ test("route + say: a recorded path reads in the edge's own words with its eviden
   assert.match(none.note, /no recorded connection/);
 });
 
+test("compare never routes through a shared skill or a repeat: co-loading is not a connection, order is not derivation", () => {
+  const byS = new Map();
+  for (const e of LINKS.edges.filter((x) => x.type === "loaded" && !L.hub(x.to))) byS.set(e.to, [...(byS.get(e.to) ?? []), e.from]);
+  const pair = [...byS.values()].find((ss) => ss.length >= 2 && !explain(L, ss[0], ss[1]).found);
+  assert.ok(pair, "two sessions that loaded the same non-hub skill, with no recorded path, read as no recorded connection");
+  assert.equal(explain(L, pair[0], pair[1]).found, false);
+  // a repeat is a link, so chains (source edges only) never climb through one
+  const rep = LINKS.edges.find((x) => x.type === "retries");
+  assert.equal(KINDS.retries.role, "link");
+  assert.deepEqual(chains(L.G.friction, rep.from, { types: ["retries"] }), []);
+  // two skills compare on declared links only
+  const d = LINKS.edges.find((x) => x.type === "declares");
+  const r = explain(L, d.from, d.to);
+  assert.ok(r.found && r.projection === "Declared" && r.lines[0].tier === "Declared");
+});
+
+test("a mapped session's recorded parent counts even when the parent is outside the map", () => {
+  const child = LINKS.edges.find((x) => x.type === "spawned_by");
+  const only = { ...SESSIONS, sessions: SESSIONS.sessions.filter((s) => s.id !== child.to) }; // the parent is filtered out of the map
+  const b = buildView("sessions", only, D, { links: LINKS });
+  assert.equal(orgFor(b, "lineage").of(b.byId.get(child.from)), "child", "still a child with a recorded parent, not 'no parent id'");
+  const rows = b.card(b.byId.get(child.from)).sections.find((s) => s.id === "lineage").rows;
+  assert.ok(rows.some((r) => /was spawned by/.test(r.text) && r.pick === null), "named, off the map, not clickable");
+});
+
+test("flag reading stays on structured results and says how many it could read", () => {
+  assert.ok(LINKS.coverage.classifiable > 0 && LINKS.coverage.classifiable <= LINKS.coverage.results);
+  assert.match(sessions().adapter.lenses.find((l) => l.id === "trouble").legend, /structured/);
+});
+
 test("descriptors reach the adapter: blocks and retries sum to the backend's coverage, unknown stays unknown", () => {
   const b = sessions();
   assert.deepEqual(check(b), []);
@@ -110,7 +142,7 @@ test("card: lineage, friction and loaded skills carry message ids; similar is ta
   const sec = Object.fromEntries(b.card(blocked).sections.map((s) => [s.id, s]));
   assert.equal(sec.friction.tag.split(" · ")[0], "Recorded");
   assert.ok(sec.friction.rows.some((r) => /message \d+ begins BLOCKED/.test(r.sub ?? "")));
-  assert.match(sec.friction.note, /read as errors \(flagged, not a verdict\)/);
+  assert.match(sec.friction.note, /read as errors \(flagged, not a verdict; only structured results are read\)/);
   const child = b.items.find((t) => b.card(t).sections.some((s) => s.id === "lineage" && /parent_session_id/.test(s.rows[0].sub ?? "")));
   assert.ok(child);
   const withSim = b.items.map((t) => b.card(t).sections.find((s) => s.id === "similar")).find(Boolean);
