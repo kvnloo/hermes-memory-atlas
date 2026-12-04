@@ -4,16 +4,22 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import plugin from "../src/plugin.jsx";
 import { host, setMode } from "./sdk-stub.jsx";
+import { staticRest } from "./static-shim.js";
+
+// Static demo: no backend. ?static=1 or a build with --static answers every request from data/*.json.
+const STATIC = (typeof __STATIC__ !== "undefined" && __STATIC__) || new URLSearchParams(location.search).get("static") === "1";
+// A visitor has no setup to run: open on the shipped data, every window, nothing polled.
+const DEMO_SETTINGS = { version: 1, onboarded: true, window: "all", refresh: "0" };
 
 const reg = { routes: [], nav: [], palette: [], settings: [] };
 const KEY = "memory-atlas:";
 const ctx = {
   storage: {
-    get: (k, d) => { try { const v = localStorage.getItem(KEY + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    get: (k, d) => { try { const v = localStorage.getItem(KEY + k); return v == null ? (STATIC && k === "settings" ? DEMO_SETTINGS : d) : JSON.parse(v); } catch { return d; } },
     set: (k, v) => localStorage.setItem(KEY + k, JSON.stringify(v)),
     remove: (k) => localStorage.removeItem(KEY + k),
   },
-  rest: async (path) => { const r = await fetch("/api/plugins/memory-atlas" + path); if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json(); },
+  rest: async (path) => { if (STATIC) return staticRest(path); const r = await fetch("/api/plugins/memory-atlas" + path); if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json(); },
   register: (c) => { (c.area === "routes" ? reg.routes : c.area === "sidebar.nav" ? reg.nav : c.area === "palette" ? reg.palette : reg.settings).push(c); },
   registerMany: (list) => list.forEach(ctx.register),
   registerSettingsPage: (p) => reg.settings.push(p),

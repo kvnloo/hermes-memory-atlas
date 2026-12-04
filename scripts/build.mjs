@@ -22,12 +22,19 @@ await build({
 });
 
 if (process.argv.includes("--preview")) {
-  const out = join(root, "preview/dist");
+  // --static: the GitHub Pages demo (answers from data/*.json, with the landing header); --out <dir> to build elsewhere
+  const isStatic = process.argv.includes("--static"), oi = process.argv.indexOf("--out");
+  const out = oi > 0 ? process.argv[oi + 1] : join(root, "preview/dist");
   mkdirSync(out, { recursive: true });
   await build({
     ...common, entryPoints: [join(root, "preview/main.jsx")], outfile: join(out, "main.js"),
-    alias: { "@hermes/plugin-sdk": join(root, "preview/sdk-stub.jsx") }, define: { ...common.define, "process.env.NODE_ENV": '"production"' },
+    alias: { "@hermes/plugin-sdk": join(root, "preview/sdk-stub.jsx") }, define: { ...common.define, "process.env.NODE_ENV": '"production"', __STATIC__: String(isStatic) },
   });
-  cpSync(join(root, "preview/index.html"), join(out, "index.html"));
+  let html = readFileSync(join(root, "preview/index.html"), "utf8");
+  if (isStatic) {
+    const land = readFileSync(join(root, "preview/landing.html"), "utf8");
+    html = html.replace("<title>Memory Atlas harness</title>", "<title>Memory Atlas, a Hermes Agent plugin</title>" + land.split("<!--body-->")[0]).replace('<div id="root"></div>', land.split("<!--body-->")[1] + '<div id="root"></div>');
+  }
+  writeFileSync(join(out, "index.html"), html);
   writeFileSync(join(out, "version.txt"), pkg.version + "\n");
 }
