@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory Atlas, a Hermes Agent plugin</title>
+<meta name="description" content="Real but scrubbed agent history from open-source work, mapped by the Memory Atlas plugin for Hermes Agent. A live demo, no backend.">
+<meta property="og:title" content="Memory Atlas, a Hermes Agent plugin">
+<meta property="og:description" content="Real but scrubbed agent history from open-source work, in the real plugin UI. No backend.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kvnloo.github.io/hermes-memory-atlas/">
+<meta property="og:image" content="https://kvnloo.github.io/hermes-memory-atlas/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://kvnloo.github.io/hermes-memory-atlas/og.png">
+<style>
+body{display:flex;flex-direction:column}
+#root{flex:1;min-height:0;height:auto}
+.landing{flex:none;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:9px 16px;border-bottom:1px solid var(--ui-stroke-tertiary);background:var(--ui-bg-elevated)}
+.landing h1{margin:0;font-size:15px;font-weight:650}
+.landing p{margin:0;color:var(--ui-text-secondary);font-size:12.5px;flex:1;min-width:260px}
+.landing a{color:var(--ui-accent);text-decoration:none;white-space:nowrap;font-size:12.5px}
+.landing a:hover{text-decoration:underline}
+</style>
+
+<style>
+/* Stand-ins for the desktop app's theme variables; the plugin itself names no colours for its chrome. */
+:root{--ui-bg:#0f1213;--ui-bg-elevated:#171b1c;--ui-bg-tertiary:#1e2324;--ui-text-primary:#ece8df;--ui-text-secondary:#c3beb3;--ui-text-tertiary:#96918a;--ui-text-quaternary:#6f6b65;
+  --ui-stroke-secondary:#353b3d;--ui-stroke-tertiary:#262b2d;--ui-accent:#5fd3dc;--ui-control-hover-background:#20262766;--ui-control-active-background:#263033;--ui-row-active-background:#243033;
+  --ui-red:#ff6b5f;--ui-yellow:#ffbf4d;--ui-green:#4fd69a}
+:root[data-theme="light"]{--ui-bg:#f6f4ef;--ui-bg-elevated:#fff;--ui-bg-tertiary:#ebe8e1;--ui-text-primary:#1b1a17;--ui-text-secondary:#45423c;--ui-text-tertiary:#6d6961;--ui-text-quaternary:#97928a;
+  --ui-stroke-secondary:#cfcbc1;--ui-stroke-tertiary:#e2ded5;--ui-accent:#2b8a93;--ui-control-hover-background:#00000010;--ui-control-active-background:#e4efef;--ui-row-active-background:#e4efef;
+  --ui-red:#d6453d;--ui-yellow:#c27c0e;--ui-green:#1f8a5b}
+html,body,#root{height:100%;margin:0}
+body{background:var(--ui-bg);color:var(--ui-text-primary);font:13px/1.35 system-ui,-apple-system,sans-serif}
+.app{display:flex;height:100%}
+.app-nav{flex:none;width:170px;border-right:1px solid var(--ui-stroke-tertiary);padding:10px 8px;display:flex;flex-direction:column;gap:4px}
+.app-nav button{all:unset;cursor:pointer;padding:5px 8px;border-radius:6px;color:var(--ui-text-secondary);font-size:12px}
+.app-nav button:hover{background:var(--ui-control-hover-background)}
+.app-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.app-main>*{flex:1;min-height:0}
+.app-settings{overflow:auto;padding:20px}
+.stub-btn{border:1px solid var(--ui-stroke-secondary);background:transparent;border-radius:6px;padding:4px 10px;cursor:pointer;white-space:nowrap}
+.stub-default{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-bg)!important}
+.stub-ghost{border-color:transparent;color:var(--ui-text-secondary)!important}
+.stub-secondary{background:var(--ui-control-active-background)}
+.stub-seg{display:inline-flex;background:var(--ui-bg-tertiary);border-radius:8px;padding:2px;gap:2px}
+.stub-seg button{all:unset;cursor:pointer;padding:3px 10px;border-radius:6px;white-space:nowrap;color:var(--ui-text-secondary)}
+.stub-seg button[aria-checked="true"]{background:var(--ui-bg-elevated);color:var(--ui-text-primary);box-shadow:0 0 0 1px var(--ui-stroke-secondary)}
+.stub-switch{all:unset;cursor:pointer;width:34px;height:20px;border-radius:10px;background:var(--ui-stroke-secondary);position:relative;flex:none;display:block}
+.stub-switch i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--ui-text-primary);transition:left .12s}
+.stub-switch[aria-checked="true"]{background:var(--ui-accent)}
+.stub-switch[aria-checked="true"] i{left:16px}
+@media (max-width:640px){.app-nav{display:none}}
+</style>
+</head>
+<body>
+
+<header class="landing"><h1>Memory Atlas, a Hermes Agent plugin</h1>
+<p>Real but scrubbed agent history from open-source work, in the real plugin UI. A static demo: no backend, nothing leaves your browser.</p>
+<a href="https://github.com/kvnloo/hermes-memory-atlas">Repo</a><a href="https://github.com/kvnloo/hermes-memory-atlas#readme">README</a></header>
+<div id="root"></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

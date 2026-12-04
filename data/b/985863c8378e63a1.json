@@ -1,0 +1,1 @@
+{"content":"Keeps upstream PRs small and single-purpose; one behavior change per PR, with a regression test that fails without it.","id":"memory:memory:2:3e292e41627e","kind":"memory","title":"Keeps upstream PRs small and single-purpose; one behavior change per PR, with a…","truncated":false}
