@@ -1,18 +1,24 @@
 {
   "name": "hermes-memory-atlas",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
+  "license": "GPL-3.0-only",
+  "description": "Memory Atlas: a Hermes desktop plugin that maps skills, memories, sessions, tool calls and traces on the radial-atlas engine.",
   "scripts": {
-    "build": "esbuild src/plugin.js --bundle --format=esm --target=es2022 --external:@hermes/plugin-sdk --external:react --external:react/jsx-runtime --loader:.woff2=dataurl --outfile=desktop/plugin.js --legal-comments=inline",
-    "test": "node --test test/",
-    "preview": "esbuild preview/main.js --bundle --format=esm --alias:@hermes/plugin-sdk=./preview/sdk-stub.js --define:process.env.NODE_ENV='\"production\"' --loader:.woff2=dataurl --outfile=preview/dist/main.js && cp preview/index.html preview/dist/",
-    "test:browser": "npm run -s preview && node test/page.browser.mjs",
-    "test:desktop": "scripts/desktop-e2e.sh"
+    "build": "node scripts/build.mjs",
+    "test": "npm run -s build && node --test test/*.test.mjs",
+    "preview": "node scripts/build.mjs --preview",
+    "test:browser": "npm run -s preview && node test/browser/page.browser.mjs",
+    "test:backend": "echo 'run: $HERMES_PYTHON test/backend/test_plugin_api.py (see README, Development)'"
+  },
+  "dependencies": {
+    "atlas-engine": "github:kvnloo/radial-atlas#3e9ba239bfdef716ce18d69b102ce276102ee29b"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
+    "playwright": "^1.55.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "playwright": "^1.55.0"
+    "react-dom": "^19.1.0"
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "memory-atlas",
   "label": "Memory Atlas",
-  "description": "Learned skills and memories on the Sound Atlas radial map",
-  "version": "0.1.0",
+  "description": "Skills, memories, sessions, tool calls and event traces on a radial map",
+  "version": "0.2.0",
   "api": "plugin_api.py"
 }
