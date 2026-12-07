@@ -297,7 +297,7 @@ button.matlas-tag:hover{background:var(--ui-control-hover-background)}
 import { useCallback, useEffect as useEffect4, useMemo as useMemo2, useRef as useRef3, useState as useState3 } from "react";
 import { Button as Button4, SegmentedControl as SegmentedControl2, host, useTheme } from "@hermes/plugin-sdk";
 
-// node_modules/atlas-engine/src/core/color.js
+// ../../../../../../Volumes/sandbox/repos/radial-atlas/src/core/color.js
 var clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 var parse = (c) => {
   let m = /^#([0-9a-f]{6})$/i.exec(c);
@@ -333,7 +333,7 @@ var ramp = (stops, x) => {
 };
 var quant = (x) => Math.round(clamp(x, 0, 1) * 10) / 10;
 
-// node_modules/atlas-engine/src/core/measure.js
+// ../../../../../../Volumes/sandbox/repos/radial-atlas/src/core/measure.js
 function percentiles(items, keys) {
   const sorted = {};
   for (const k of keys) sorted[k] = items.map((t) => t.m?.[k]).filter((v) => v != null && Number.isFinite(+v)).map(Number).sort((a, b) => a - b);
@@ -375,7 +375,7 @@ function bandLens(key, names, stops, inner) {
   return lens(groups, (t) => t.p?.[key] == null ? null : groups[Math.min(n - 1, Math.floor(t.p[key] * n))].id, inner);
 }
 
-// node_modules/atlas-engine/src/core/adapter.js
+// ../../../../../../Volumes/sandbox/repos/radial-atlas/src/core/adapter.js
 var measuredKeys = (A) => [.../* @__PURE__ */ new Set([...(A.lenses ?? []).filter((L) => L.key).map((L) => L.key), ...(A.meters ?? []).map((M) => M.key)])];
 function measure(items, A) {
   return percentiles(items, measuredKeys(A));
@@ -626,7 +626,7 @@ function assemble(spec, rows, opts = {}) {
   return { adapter, items, order, orders: spec.orders };
 }
 
-// node_modules/atlas-engine/src/core/graph.js
+// ../../../../../../Volumes/sandbox/repos/radial-atlas/src/core/graph.js
 var ROLE = /* @__PURE__ */ new Set(["part", "source", "link"]);
 function entityGraph({ nodes = [], edges = [] } = {}, kinds = {}) {
   const byId = /* @__PURE__ */ new Map(), out = /* @__PURE__ */ new Map(), inn = /* @__PURE__ */ new Map(), errors = [];
@@ -735,7 +735,7 @@ function route(G, a, b, { maxDepth = 8 } = {}) {
   return path;
 }
 
-// node_modules/atlas-engine/src/core/similar.js
+// ../../../../../../Volumes/sandbox/repos/radial-atlas/src/core/similar.js
 var clamp2 = (x, a, b) => Math.max(a, Math.min(b, x));
 function neighbours(seed, pool, scorers2, { k = 8, whyAt = 0.6, fallback = "close overall" } = {}) {
   const rows = [];
@@ -1678,15 +1678,13 @@ function Skeleton({ lines = 4, chips = false }) {
 // src/ui/Map.jsx
 import { useEffect as useEffect2, useRef } from "react";
 
-// node_modules/atlas-engine/src/core/layout.js
+// ../../../../../../Volumes/sandbox/repos/radial-atlas/src/core/layout.js
 var TAU = Math.PI * 2;
 var LAYOUT = Object.freeze({ rows: 7, spacing: 15, gapTop: 5, gapMid: 1.4, minR: 240, share: "count", squeeze: 0.62 });
 var nameOf = (t) => t.name ?? t.title ?? t.id;
 var byRank = (x, y) => (x[2] ?? 0) - (y[2] ?? 0) || String(x[0]).localeCompare(String(y[0]));
 var defaultOrder = (a, b) => (a.sort ?? 999) - (b.sort ?? 999) || String(nameOf(a)).localeCompare(String(nameOf(b)));
-function radialLayout(items, { pathOf, leafOrder: leafOrder2 = defaultOrder, title = "Atlas", ...o } = {}) {
-  const { rows: ROWS, spacing: SPACING, gapTop, gapMid, minR, share, squeeze } = { ...LAYOUT, ...o };
-  if (!["count", "sqrt", "equal"].includes(share)) throw new Error(`layout.share must be count, sqrt or equal, not ${share}`);
+function buildHierarchy(items, { pathOf, leafOrder: leafOrder2 = defaultOrder, title = "Atlas" } = {}) {
   const root = { id: "root", level: 0, name: title, children: [], a: 0, x: 0, y: 0 };
   const byId = /* @__PURE__ */ new Map([["root", root]]);
   const node = (id, level, name, parent, extra) => {
@@ -1715,6 +1713,26 @@ function radialLayout(items, { pathOf, leafOrder: leafOrder2 = defaultOrder, tit
     st.items = list;
     wedges.push(st);
   }
+  return { root, byId, wedges };
+}
+function spread1D(xs, gap) {
+  const n = xs.length;
+  if (n <= 1) return xs.slice();
+  const out = xs.slice();
+  for (let pass = 0; pass < 8; pass++) {
+    for (let i = 1; i < n; i++) if (out[i] - out[i - 1] < gap) {
+      const m = (out[i] + out[i - 1]) / 2;
+      out[i - 1] = m - gap / 2;
+      out[i] = m + gap / 2;
+    }
+  }
+  const mean0 = xs.reduce((a, b) => a + b, 0) / n, mean1 = out.reduce((a, b) => a + b, 0) / n;
+  return out.map((v) => v + (mean0 - mean1));
+}
+function radialLayout(items, { pathOf, leafOrder: leafOrder2 = defaultOrder, title = "Atlas", ...o } = {}) {
+  const { rows: ROWS, spacing: SPACING, gapTop, gapMid, minR, share, squeeze } = { ...LAYOUT, ...o };
+  if (!["count", "sqrt", "equal"].includes(share)) throw new Error(`layout.share must be count, sqrt or equal, not ${share}`);
+  const { root, byId, wedges } = buildHierarchy(items, { pathOf, leafOrder: leafOrder2, title });
   const per = /* @__PURE__ */ new Map();
   let last = null;
   for (const st of wedges) {
@@ -1754,10 +1772,168 @@ function radialLayout(items, { pathOf, leafOrder: leafOrder2 = defaultOrder, tit
     n.x = Math.cos(n.a) * radii[n.level];
     n.y = Math.sin(n.a) * radii[n.level];
   }
-  return { root, byId, leaves, wedges, R4, radii, step, share, outer: R4 + 14 + ROWS * SPACING };
+  const outer = R4 + 14 + ROWS * SPACING;
+  return { mode: "radial", root, byId, leaves, wedges, R4, radii, step, share, outer, bounds: { x0: -outer, y0: -outer, x1: outer, y1: outer } };
+}
+function treeLayout(items, { pathOf, leafOrder: leafOrder2 = defaultOrder, title = "Atlas", cardW = 64, cardH = 80, cardGap = 12 } = {}) {
+  const { root, byId, wedges } = buildHierarchy(items, { pathOf, leafOrder: leafOrder2, title });
+  const leaves = [];
+  for (const st of wedges) {
+    for (const t of st.items) {
+      const leaf = { id: t.id, level: 4, name: nameOf(t), t, parent: st, children: [], top: st.top, tint: st.tint, a: Math.PI / 2, r: 0, x: 0, y: 0, cardW, cardH };
+      byId.set(t.id, leaf);
+      st.children.push(leaf);
+      leaves.push(leaf);
+    }
+  }
+  const N = leaves.length;
+  const cols = Math.max(4, Math.min(18, Math.ceil(Math.sqrt(Math.max(1, N) * 2.1))));
+  const rows = Math.max(1, Math.ceil(N / cols));
+  const cellX = cardW + cardGap, cellY = cardH + cardGap;
+  const wallW = Math.max(760, (Math.min(N, cols) - 1) * cellX + cardW);
+  const staggerWedges = wedges.length > 12;
+  const y1 = -300, y2 = -130, y3a = 55, y3b = staggerWedges ? 165 : 55, y4 = staggerWedges ? 330 : 225;
+  root.x = 0;
+  root.y = y1 - 120;
+  root.a = -Math.PI / 2;
+  leaves.forEach((leaf, i) => {
+    const col = Math.floor(i / rows), row = i % rows;
+    const actualCols = Math.max(1, Math.ceil(N / rows));
+    const spanW = (actualCols - 1) * cellX;
+    leaf.x = -spanW / 2 + col * cellX;
+    leaf.y = y4 + row * cellY + (col % 2 ? cellY * 0.14 : 0);
+    leaf.r = Math.hypot(leaf.x, leaf.y);
+    leaf.a = Math.atan2(leaf.y, leaf.x);
+  });
+  const wSpan = Math.max(wallW, wedges.length * (staggerWedges ? 64 : 112));
+  const wTargets = wedges.map((st, i) => {
+    const avg = st.children.length ? st.children.reduce((s, c) => s + c.x, 0) / st.children.length : 0;
+    const even = wedges.length > 1 ? -wSpan / 2 + i / (wedges.length - 1) * wSpan : 0;
+    return 0.45 * avg + 0.55 * even;
+  });
+  const wXs = spread1D(wTargets, staggerWedges ? 62 : 106);
+  wedges.forEach((st, i) => {
+    st.x = wXs[i];
+    st.y = staggerWedges && i % 2 ? y3b : y3a;
+    st.a = Math.PI / 2;
+    st.a0 = 0;
+    st.a1 = 0;
+    st.step = 0.05;
+    st.rm = st.y;
+  });
+  const doms = root.children.flatMap((op) => op.children);
+  const dTargets = doms.map((d) => d.children.reduce((s, c) => s + c.x, 0) / Math.max(1, d.children.length));
+  const dXs = spread1D(dTargets, 114);
+  doms.forEach((d, i) => {
+    d.x = dXs[i];
+    d.y = y2;
+    d.a = Math.PI / 2;
+  });
+  const ops = root.children;
+  const oTargets = ops.map((op) => op.children.reduce((s, c) => s + c.x, 0) / Math.max(1, op.children.length));
+  const oXs = spread1D(oTargets, Math.max(210, wSpan / Math.max(1, ops.length + 0.5)));
+  ops.forEach((op, i) => {
+    op.x = oXs[i];
+    op.y = y1;
+    op.a = -Math.PI / 2;
+  });
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1b = -Infinity;
+  for (const n of byId.values()) {
+    if (n.level === 0) continue;
+    const hw = n.level === 4 ? cardW / 2 + 12 : 64, hh = n.level === 4 ? cardH / 2 + 16 : 44;
+    x0 = Math.min(x0, n.x - hw);
+    x1 = Math.max(x1, n.x + hw);
+    y0 = Math.min(y0, n.y - hh);
+    y1b = Math.max(y1b, n.y + hh);
+  }
+  if (!isFinite(x0)) {
+    x0 = -400;
+    x1 = 400;
+    y0 = -300;
+    y1b = 400;
+  }
+  const outer = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1b), 420);
+  const bands = [{ level: 1, y: y1 }, { level: 2, y: y2 }, { level: 3, y: y3a }, { level: 4, y: y4 - cardH / 2 - 22 }];
+  return { mode: "tree", root, byId, leaves, wedges, R4: outer * 0.72, radii: [0, 200, 400, 600, outer], step: 0.05, share: "count", outer, cardW, cardH, bands, bounds: { x0, y0, x1, y1: y1b } };
+}
+function wallLayout(items, { pathOf, leafOrder: leafOrder2 = defaultOrder, title = "Atlas", cardW = 86, cardH = 108, cardGap = 16 } = {}) {
+  const { root, byId, wedges } = buildHierarchy(items, { pathOf, leafOrder: leafOrder2, title });
+  const leaves = [];
+  for (const st of wedges) {
+    for (const t of st.items) {
+      const leaf = { id: t.id, level: 4, name: nameOf(t), t, parent: st, children: [], top: st.top, tint: st.tint, a: 0, r: 0, x: 0, y: 0, cardW, cardH };
+      byId.set(t.id, leaf);
+      st.children.push(leaf);
+      leaves.push(leaf);
+    }
+  }
+  const N = leaves.length;
+  const cols = Math.max(3, Math.min(12, Math.round(Math.sqrt(Math.max(1, N) * 1.45))));
+  const rows = Math.max(1, Math.ceil(N / cols));
+  const cellX = cardW + cardGap, cellY = cardH + cardGap;
+  const gridW = (Math.min(Math.max(1, N), cols) - 1) * cellX;
+  const gridH = (rows - 1) * cellY;
+  leaves.forEach((leaf, i) => {
+    const col = i % cols, row = Math.floor(i / cols);
+    leaf.x = -gridW / 2 + col * cellX + 120;
+    leaf.y = -gridH / 2 + row * cellY + (col % 2 ? 18 : 0);
+    leaf.r = Math.hypot(leaf.x, leaf.y);
+    leaf.a = Math.atan2(leaf.y, leaf.x);
+  });
+  const wallLeft = leaves.length ? Math.min(...leaves.map((l) => l.x)) - cardW / 2 : -300;
+  const x3 = wallLeft - 115, x2 = wallLeft - 245, x1 = wallLeft - 385;
+  const railH = Math.max(gridH, wedges.length * 42, 480);
+  root.x = x1 - 110;
+  root.y = 0;
+  root.a = Math.PI;
+  wedges.forEach((st, i) => {
+    st.x = x3;
+    st.y = wedges.length > 1 ? -railH / 2 + i / (wedges.length - 1) * railH : 0;
+    st.a = Math.PI;
+    st.a0 = 0;
+    st.a1 = 0;
+    st.step = 0.05;
+    st.rm = st.y;
+  });
+  const doms = root.children.flatMap((op) => op.children);
+  const dYs = spread1D(doms.map((d) => d.children.reduce((s, c) => s + c.y, 0) / Math.max(1, d.children.length)), 48);
+  doms.forEach((d, i) => {
+    d.x = x2;
+    d.y = dYs[i];
+    d.a = Math.PI;
+  });
+  const ops = root.children;
+  const oYs = spread1D(ops.map((op) => op.children.reduce((s, c) => s + c.y, 0) / Math.max(1, op.children.length)), 96);
+  ops.forEach((op, i) => {
+    op.x = x1;
+    op.y = oYs[i];
+    op.a = Math.PI;
+  });
+  let x0 = Infinity, y0 = Infinity, x1b = -Infinity, y1b = -Infinity;
+  for (const n of byId.values()) {
+    if (n.level === 0) continue;
+    const hw = n.level === 4 ? cardW / 2 + 12 : n.level === 1 ? 160 : 88, hh = n.level === 4 ? cardH / 2 + 16 : 36;
+    x0 = Math.min(x0, n.x - hw);
+    x1b = Math.max(x1b, n.x + hw);
+    y0 = Math.min(y0, n.y - hh);
+    y1b = Math.max(y1b, n.y + hh);
+  }
+  if (!isFinite(x0)) {
+    x0 = -400;
+    x1b = 400;
+    y0 = -300;
+    y1b = 300;
+  }
+  const outer = Math.max(Math.abs(x0), Math.abs(x1b), Math.abs(y0), Math.abs(y1b), 420);
+  return { mode: "wall", root, byId, leaves, wedges, R4: outer * 0.72, radii: [0, 200, 400, 600, outer], step: 0.05, share: "count", outer, cardW, cardH, bounds: { x0, y0, x1: x1b, y1: y1b } };
+}
+function atlasLayout(items, { mode = "radial", ...opts } = {}) {
+  if (mode === "tree") return treeLayout(items, opts);
+  if (mode === "wall") return wallLayout(items, opts);
+  return radialLayout(items, opts);
 }
 
-// node_modules/atlas-engine/src/core/motion.js
+// ../../../../../../Volumes/sandbox/repos/radial-atlas/src/core/motion.js
 var TAU2 = Math.PI * 2;
 var frac = (x) => x - Math.floor(x);
 var smooth = (x) => x * x * (3 - 2 * x);
@@ -1790,7 +1966,7 @@ function seedOf(id) {
   return (h >>> 0) / 4294967296;
 }
 
-// node_modules/atlas-engine/src/render/dance.js
+// ../../../../../../Volumes/sandbox/repos/radial-atlas/src/render/dance.js
 var REST = Object.freeze({ k: 1, da: 0, spread: 0, hop: 0, jit: 0, tw: 0, open: 0 });
 var frac2 = (x) => x - Math.floor(x);
 var attOf = (tune) => 0.045 * (tune.bpm > 0 ? Math.min(tune.bpm, 400) : 100) / 60;
@@ -1804,7 +1980,7 @@ function tuftOf(lens3, gid, gi, bpm) {
   return { hz: base, zeta: TUFT.zeta + 0.1 };
 }
 
-// node_modules/atlas-engine/src/render/atlas.js
+// ../../../../../../Volumes/sandbox/repos/radial-atlas/src/render/atlas.js
 var DOT = 4.4;
 var LOOK_R = 1560;
 var TAU3 = Math.PI * 2;
@@ -1825,14 +2001,14 @@ var easeOutBack = (x) => {
 };
 var clamp3 = (x, a, b) => Math.max(a, Math.min(b, x));
 var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-function layout(items, org = null, leafOrder2, title = "Atlas", opts = {}) {
+function layout(items, org = null, leafOrder2, title = "Atlas", opts = {}, mode = "radial") {
   if (!org) {
-    const g2 = radialLayout([], { pathOf: () => [], title, ...opts });
+    const g2 = atlasLayout([], { pathOf: () => [], title, mode, ...opts });
     g2.styles = g2.wedges;
     g2.colors = null;
     return g2;
   }
-  const g = radialLayout(items, { pathOf: org.path, leafOrder: leafOrder2, title, ...opts });
+  const g = atlasLayout(items, { pathOf: org.path, leafOrder: leafOrder2, title, mode, ...opts });
   g.styles = g.wedges;
   g.colors = org.byId;
   return g;
@@ -1957,6 +2133,8 @@ function createAtlas({
   canvas,
   region,
   onTap,
+  onSecondaryTap,
+  onHover,
   onDown,
   onCamera,
   onHold,
@@ -1967,15 +2145,30 @@ function createAtlas({
   leafOrder: leafOrder2,
   title = "Atlas",
   caps = true,
+  levels = null,
   pose: pose2 = pose,
   tuftOf: tuftOf2 = tuftOf,
   decay = () => 5,
   ringed = () => false,
   big = () => false,
   activity = null,
-  layoutOpts = {}
+  layoutOpts = {},
+  layoutMode: initMode = "radial",
+  leafImage = null,
+  leafCard = null,
+  drawIcon = null,
+  animatedItem = null,
+  guardLabels = false,
+  keepEdgeTag = null
 }) {
   const cap = (s) => caps ? String(s).toUpperCase() : String(s);
+  const LV = levels ?? ["Group", "Sub-group", "Technique", "Item"];
+  const CARD_CFG = { radialW: 13.5, radialH: 17, ...leafCard ?? {} };
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const sig = ac ? { signal: ac.signal } : void 0;
+  let destroyed = false;
+  let edgeTagKeep = typeof keepEdgeTag === "function" ? keepEdgeTag : () => keepEdgeTag;
+  const labelStats = guardLabels ? canvas.__labels = { drawn: 0, moved: 0, cut: 0, dropped: 0, outside: 0 } : null;
   const screen = canvas.getContext("2d"), layer = document.createElement("canvas"), lctx = layer.getContext("2d");
   let ctx2 = screen, layerKey = "", gen = 0;
   const fly = lite ? document.createElement("canvas") : null, fctx = fly?.getContext("2d");
@@ -1992,13 +2185,14 @@ function createAtlas({
     glc.setAttribute("aria-hidden", "true");
     canvas.after(glc);
   }
-  let flyOn = false, step = false;
-  let dots = null, g = layout([], null, leafOrder2, title, layoutOpts), dpr = 1, W = 0, H = 0, theme = "dark";
+  let flyOn = false, step = false, layoutMode = initMode, lastItems = [];
+  let dots = null, g = layout([], null, leafOrder2, title, layoutOpts, layoutMode), dpr = 1, W = 0, H = 0, theme = "dark";
   const cam = { x: 0, y: 0, s: 0.3 };
-  let lens3 = null, links = null, linkK = 1;
+  let lens3 = null, links = null, linkK = 1, crossLinks = null, crossK = 1;
+  let dissectIds = /* @__PURE__ */ new Set(), dissectShared = /* @__PURE__ */ new Set();
   const wedge = { id: null, g: null, a0: 0, a1: 0 };
   let tween = null, vel = null, lit = null, focusId = "root", featured = [], playing = null, bloom0 = performance.now(), raf = 0, last = performance.now();
-  const pal = () => theme === "dark" ? { bg: "#0d1112", ink: "#ece8df", mute: "#8f8a80", dim: "#39403f", line: "#2a3033", panel: "rgba(16,21,22,.86)" } : { bg: "#f4f2ed", ink: "#1b1a17", mute: "#8a857a", dim: "#cfcbc1", line: "#dedad1", panel: "rgba(250,249,246,.9)" };
+  const pal = () => theme === "dark" ? { bg: "#0d1112", ink: "#ece8df", mute: "#8f8a80", dim: "#39403f", line: "#2a3033", panel: "rgba(16,21,22,.88)", gold: "#d7b986" } : { bg: "#f4f2ed", ink: "#1b1a17", mute: "#787368", dim: "#cfcbc1", line: "#dcd7cd", panel: "rgba(250,249,246,.92)", gold: "#9e7322" };
   const tints = /* @__PURE__ */ new Map();
   let dk = 0, poses = null, tufts = /* @__PURE__ */ new Map(), dpos = 0, motion = true, lblK = 1, danceK = 0;
   let form = null, fe = 0;
@@ -2019,7 +2213,9 @@ function createAtlas({
     return F ? theme === "dark" ? F.night : F.color : pal().mute;
   };
   function resize() {
+    if (destroyed) return;
     const r = canvas.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
     dpr = Math.min(devicePixelRatio || 1, 3);
     W = r.width;
     H = r.height;
@@ -2038,13 +2234,15 @@ function createAtlas({
     gen++;
     kick();
   }
-  new ResizeObserver(resize).observe(canvas);
+  const ro = new ResizeObserver(resize);
+  ro.observe(canvas);
   let org = null;
   function setTracks(items, o = org) {
     org = o;
+    lastItems = items;
     tints.clear();
     const old = g.byId, first = old.size <= 1;
-    g = layout(items, org, leafOrder2, title, layoutOpts);
+    g = layout(items, org, leafOrder2, title, layoutOpts, layoutMode);
     for (const n of g.byId.values()) {
       const o2 = old.get(n.id);
       if (first) {
@@ -2059,20 +2257,51 @@ function createAtlas({
       n.al = o2 ? o2.al : 0;
     }
     if (form && !assignForm()) form = null;
+    if (glow) glow.f = g.byId.get("f:" + glow.gid) ?? null;
     gen++;
     applyLit();
     kick();
+  }
+  function setLayoutMode(mode, refit = true) {
+    if (!["radial", "tree", "wall"].includes(mode) || mode === layoutMode) return;
+    layoutMode = mode;
+    if (org) setTracks(lastItems, org);
+    if (refit) fitAll(700);
   }
   function applyLit() {
     const on = lit ? /* @__PURE__ */ new Set() : null;
     if (lit) for (const id of lit) {
       for (let n = g.byId.get(id); n; n = n.parent) on.add(n.id);
     }
-    for (const n of g.byId.values()) n.target = !on || on.has(n.id) ? 1 : n.level === 4 ? 0.1 : 0.22;
+    const dxOn = dissectIds.size > 0;
+    const dxKeep = dxOn ? /* @__PURE__ */ new Set() : null;
+    if (dxOn) {
+      for (const id of dissectIds) for (let n = g.byId.get(id); n; n = n.parent) dxKeep.add(n.id);
+      for (const id of dissectShared) for (let n = g.byId.get(id); n; n = n.parent) dxKeep.add(n.id);
+    }
+    for (const n of g.byId.values()) {
+      if (dxOn) {
+        n.target = dxKeep.has(n.id) ? 1 : n.level === 4 ? 0.14 : 0.2;
+        continue;
+      }
+      n.target = !on || on.has(n.id) ? 1 : n.level === 4 ? 0.12 : 0.24;
+    }
   }
   function setLit(ids) {
     lit = ids ? new Set(ids) : null;
     applyLit();
+    kick();
+  }
+  function setDissect(ids, shared = []) {
+    dissectIds = new Set(ids ?? []);
+    dissectShared = new Set(shared ?? []);
+    gen++;
+    applyLit();
+    kick();
+  }
+  function setCrossLinks(list) {
+    crossLinks = list?.length ? { list, t0: performance.now() } : null;
+    gen++;
     kick();
   }
   let backdrop = false;
@@ -2208,18 +2437,26 @@ function createAtlas({
     for (const id of ids) {
       const n = g.byId.get(id);
       if (!n) continue;
-      const r2 = n.level === 4 ? 16 : 40;
-      x0 = Math.min(x0, n.x - r2);
-      y0 = Math.min(y0, n.y - r2);
-      x1 = Math.max(x1, n.x + r2);
-      y1 = Math.max(y1, n.y + r2);
+      const rx = n.level === 4 ? n.cardW ? n.cardW / 2 + 12 : 18 : 52;
+      const ry = n.level === 4 ? n.cardH ? n.cardH / 2 + 14 : 18 : 44;
+      x0 = Math.min(x0, n.x - rx);
+      y0 = Math.min(y0, n.y - ry);
+      x1 = Math.max(x1, n.x + rx);
+      y1 = Math.max(y1, n.y + ry);
     }
     if (!isFinite(x0)) {
-      const o = g.outer + 30;
-      x0 = y0 = -o;
-      x1 = y1 = o;
+      if (g.bounds) {
+        x0 = g.bounds.x0 - 28;
+        y0 = g.bounds.y0 - 28;
+        x1 = g.bounds.x1 + 28;
+        y1 = g.bounds.y1 + 28;
+      } else {
+        const o = g.outer + 30;
+        x0 = y0 = -o;
+        x1 = y1 = o;
+      }
     }
-    const r = R(), s = clamp3(Math.min(r.w * pad / (x1 - x0), r.h * pad / (y1 - y0)), 0.05, max);
+    const r = R(), s = clamp3(Math.min(r.w * pad / Math.max(1, x1 - x0), r.h * pad / Math.max(1, y1 - y0)), 0.05, max);
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s };
   }
   const subtree = (n, out = []) => {
@@ -2242,10 +2479,11 @@ function createAtlas({
     const n = g.byId.get(id) ?? g.root;
     focusId = n.id;
     if (n.level === 4) {
-      const s = Math.max(cam.s, 2.6);
+      const targetS = layoutMode === "radial" ? leafImage ? 3.2 : 2.6 : 1.55;
+      const s = Math.max(cam.s, targetS);
       return flyTo({ x: n.x, y: n.y, s }, ms);
     }
-    flyTo(boxOf(n.level === 0 ? [] : subtree(n), 0.9, n.level === 3 ? 4 : 2.4), ms);
+    flyTo(boxOf(n.level === 0 ? [] : subtree(n), 0.9, n.level === 3 ? 3.4 : 2.2), ms);
   }
   const flyToIds = (ids, ms) => {
     focusId = "root";
@@ -2253,7 +2491,7 @@ function createAtlas({
   };
   const fitAll = (ms = 1) => {
     focusId = "root";
-    flyTo(boxOf([], 0.95), ms);
+    flyTo(boxOf([], layoutMode === "radial" ? 0.95 : 0.92), ms);
   };
   const pts = /* @__PURE__ */ new Map();
   let pan = null, pinch = null, moved = false, lastTap = 0, samples = [];
@@ -2277,7 +2515,7 @@ function createAtlas({
     kick();
     onHold?.("fire", n0, hold.cx, hold.cy);
   };
-  const LENS_R = 54, LENS_UP = 100;
+  const LENS_R = leafImage ? 62 : 54, LENS_UP = leafImage ? 108 : 100;
   let loupe = null;
   const leafNear = (w, rad) => {
     let best = null, bd = rad;
@@ -2292,18 +2530,19 @@ function createAtlas({
   };
   const openLoupe = (p) => {
     const w = toWorld(p.x, p.y), near = [];
-    for (const n of g.byId.values()) if (n.level === 4 && Math.abs(n.x - w.x) < 40 / cam.s && Math.abs(n.y - w.y) < 40 / cam.s) near.push(n);
+    for (const n of g.byId.values()) if (n.level === 4 && Math.abs(n.x - w.x) < 90 / cam.s && Math.abs(n.y - w.y) < 90 / cam.s) near.push(n);
     let nn = Infinity;
     for (const a of near) for (const b of near) if (a !== b) nn = Math.min(nn, Math.hypot(a.x - b.x, a.y - b.y));
-    const m = clamp3(12 / ((Number.isFinite(nn) ? nn : 99) * cam.s), 1, 10);
-    if (m < 1.5) return null;
+    const targetSep = leafImage ? 28 : 12;
+    const m = clamp3(targetSep / ((Number.isFinite(nn) ? nn : 99) * cam.s), 1, 10);
+    if (m < (leafImage ? 1.25 : 1.5)) return null;
     return { m, p0: p, w0: w, w, p };
   };
   const loupeAt = () => {
     const r = R();
-    return { x: clamp3(loupe.p.x, r.x + LENS_R + 4, r.x + r.w - LENS_R - 4), y: Math.max(r.y + LENS_R + 4, loupe.p.y - LENS_UP) };
+    return { x: clamp3(loupe.p.x, r.x + LENS_R + 6, r.x + r.w - LENS_R - 6), y: Math.max(r.y + LENS_R + 6, loupe.p.y - LENS_UP) };
   };
-  function drawLoupe() {
+  function drawLoupe(now) {
     if (!loupe) return;
     const L = loupeAt(), k = cam.s * loupe.m, c = ctx2, P = pal();
     c.save();
@@ -2312,28 +2551,45 @@ function createAtlas({
     c.beginPath();
     c.arc(L.x, L.y, LENS_R, 0, TAU3);
     c.fillStyle = P.bg;
-    c.shadowColor = "rgba(0,0,0,.45)";
-    c.shadowBlur = 18;
+    c.shadowColor = "rgba(0,0,0,.52)";
+    c.shadowBlur = 22;
     c.fill();
     c.shadowBlur = 0;
     c.save();
     c.clip();
-    const reach = (LENS_R + 6) / k, cur = loupe.n;
+    const reach = (LENS_R + 24) / k, cur = loupe.n;
     for (const n of g.byId.values()) {
       if (n.level !== 4 || Math.abs(n.x - loupe.w.x) > reach || Math.abs(n.y - loupe.w.y) > reach) continue;
       const x = L.x + (n.x - loupe.w.x) * k, y = L.y + (n.y - loupe.w.y) * k;
-      c.globalAlpha = (n.al ?? 1) > 0.5 ? 1 : 0.25;
-      c.fillStyle = col(n.top);
-      c.beginPath();
-      c.arc(x, y, n === cur ? 6 : 4, 0, TAU3);
-      c.fill();
-      if (n === cur) {
-        c.globalAlpha = 1;
-        c.strokeStyle = P.ink;
-        c.lineWidth = 1.6;
+      const img = leafImage?.(n.t, 96, now);
+      if (img) {
+        const cw = n === cur ? 36 : 22, ch = cw * 1.25, rad = 4;
+        c.globalAlpha = (n.al ?? 1) > 0.5 ? n === cur ? 1 : 0.78 : 0.22;
+        c.save();
         c.beginPath();
-        c.arc(x, y, 9.5, 0, TAU3);
+        c.roundRect(x - cw / 2, y - ch / 2, cw, ch, rad);
+        c.clip();
+        c.drawImage(img, x - cw / 2, y - ch / 2, cw, ch);
+        c.restore();
+        c.strokeStyle = n === cur ? colN(n) : P.line;
+        c.lineWidth = n === cur ? 2 : 0.8;
+        c.beginPath();
+        c.roundRect(x - cw / 2, y - ch / 2, cw, ch, rad);
         c.stroke();
+      } else {
+        c.globalAlpha = (n.al ?? 1) > 0.5 ? 1 : 0.25;
+        c.fillStyle = col(n.top);
+        c.beginPath();
+        c.arc(x, y, n === cur ? 6 : 4, 0, TAU3);
+        c.fill();
+        if (n === cur) {
+          c.globalAlpha = 1;
+          c.strokeStyle = P.ink;
+          c.lineWidth = 1.6;
+          c.beginPath();
+          c.arc(x, y, 9.5, 0, TAU3);
+          c.stroke();
+        }
       }
     }
     c.restore();
@@ -2346,12 +2602,29 @@ function createAtlas({
     c.moveTo(L.x, L.y - 5);
     c.lineTo(L.x, L.y + 5);
     c.stroke();
-    c.globalAlpha = 0.9;
-    c.lineWidth = 1.5;
-    c.strokeStyle = cur ? col(cur.top) : P.mute;
+    c.globalAlpha = 0.92;
+    c.lineWidth = 1.8;
+    c.strokeStyle = cur ? colN(cur) : P.mute;
     c.beginPath();
     c.arc(L.x, L.y, LENS_R, 0, TAU3);
     c.stroke();
+    if (cur && leafImage) {
+      const cap1 = cur.name.length > 24 ? cur.name.slice(0, 23) + "\u2026" : cur.name;
+      c.font = "italic 13px 'Instrument Serif', serif";
+      const tw = c.measureText(cap1).width + 16, th = 22, px = clamp3(L.x - tw / 2, 8, W - tw - 8), py = L.y + LENS_R + 6;
+      c.globalAlpha = 0.96;
+      c.fillStyle = P.panel;
+      c.strokeStyle = colN(cur);
+      c.lineWidth = 1;
+      c.beginPath();
+      c.roundRect(px, py, tw, th, 11);
+      c.fill();
+      c.stroke();
+      c.fillStyle = P.ink;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText(cap1, px + tw / 2, py + th / 2 + 0.5);
+    }
     c.restore();
   }
   const DET = [0.42, 0.95, 2.6, 5];
@@ -2386,7 +2659,10 @@ function createAtlas({
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   canvas.addEventListener("pointerdown", (e) => {
-    canvas.setPointerCapture(e.pointerId);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+    }
     pts.set(e.pointerId, local(e));
     tween = null;
     vel = null;
@@ -2416,7 +2692,7 @@ function createAtlas({
       pan = null;
       moved = true;
     }
-  });
+  }, sig);
   canvas.addEventListener("pointermove", (e) => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, local(e));
@@ -2466,7 +2742,7 @@ function createAtlas({
       kick();
       onCamera?.();
     }
-  });
+  }, sig);
   const end = (e) => {
     if (!pts.has(e.pointerId)) return;
     const p = local(e);
@@ -2504,13 +2780,17 @@ function createAtlas({
         lastTap = now;
         const k = onLayer && ringAt(p.x, p.y);
         if (k) onLayer(k);
-        else onTap?.(hit(p.x, p.y));
+        else {
+          const h = hit(p.x, p.y);
+          if (e.shiftKey && onSecondaryTap && h) onSecondaryTap(h, e);
+          else onTap?.(h);
+        }
       }
     }
     pan = null;
   };
-  canvas.addEventListener("pointerup", end);
-  canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("pointerup", end, sig);
+  canvas.addEventListener("pointercancel", end, sig);
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     tween = null;
@@ -2522,27 +2802,64 @@ function createAtlas({
     detent();
     kick();
     onCamera?.();
-  }, { passive: false });
-  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  }, { passive: false, ...sig ?? {} });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault(), sig);
   function hit(sx, sy) {
-    for (const g2 of tags) if (sx >= g2.l && sx <= g2.r && sy >= g2.t && sy <= g2.b) return g2.n;
+    for (const g2 of tags) if (!g2.edge && sx >= g2.l && sx <= g2.r && sy >= g2.t && sy <= g2.b) return g2.n;
     const w = toWorld(sx, sy);
     let best = null, bd = Infinity;
     for (const n of g.byId.values()) {
       if (n.level === 0 || (n.al ?? 1) < 0.2) continue;
-      const rad = n.level === 4 ? Math.max(DOT + 4, 14 / cam.s) : (n.level === 1 ? 30 : n.level === 2 ? 18 : 14) / Math.min(cam.s, 1.4);
+      if (n.level === 4 && n.cardW && n.cardH) {
+        const hw = Math.max(n.cardW / 2, 12 / cam.s), hh = Math.max(n.cardH / 2, 12 / cam.s);
+        if (Math.abs(w.x - n.x) <= hw && Math.abs(w.y - n.y) <= hh) {
+          const d2 = Math.hypot((w.x - n.x) / hw, (w.y - n.y) / hh);
+          if (d2 < bd) {
+            bd = d2;
+            best = n;
+          }
+        }
+        continue;
+      }
+      const rad = n.level === 4 ? Math.max((leafImage ? CARD_CFG.radialW * 0.65 : DOT) + 4, 14 / cam.s) : (leafImage ? n.level === 1 ? 34 : n.level === 2 ? 22 : 16 : n.level === 1 ? 30 : n.level === 2 ? 18 : 14) / Math.min(cam.s, 1.4);
       const d = Math.hypot(n.x - w.x, n.y - w.y);
       if (d < rad && d / rad < bd) {
         bd = d / rad;
         best = n;
       }
     }
-    return best;
+    if (best) return best;
+    for (const g2 of tags) if (g2.edge && sx >= g2.l && sx <= g2.r && sy >= g2.t && sy <= g2.b) return g2.n;
+    return null;
   }
   let lastFit = 0;
   const tags = [];
   function kick() {
-    if (!raf) raf = requestAnimationFrame(frame);
+    if (!destroyed && !raf) raf = requestAnimationFrame(frame);
+  }
+  function redraw() {
+    if (destroyed) return;
+    gen++;
+    kick();
+  }
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    dropHold();
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    ro.disconnect();
+    ac?.abort();
+    pts.clear();
+    glow = null;
+    lit = null;
+    tween = null;
+    vel = null;
+    motion = false;
+    fly?.remove();
+    glc?.remove();
   }
   function frame(now) {
     raf = 0;
@@ -2598,6 +2915,9 @@ function createAtlas({
     const lk = links ? clamp3((now - links.t0) / (reduced ? 1 : 650), 0, 1) : 1;
     if (lk < 1) busy = true;
     linkK = easeIO(lk);
+    const ck = crossLinks ? clamp3((now - crossLinks.t0) / (reduced ? 1 : 520), 0, 1) : 1;
+    if (ck < 1) busy = true;
+    crossK = easeIO(ck);
     if (form) {
       const t = form.on ? 1 : 0;
       form.k += (t - form.k) * (reduced ? 1 : 1 - Math.exp(-dt / 420));
@@ -2631,8 +2951,13 @@ function createAtlas({
     }
     place(bt);
     draw(now, bt, busy, settled);
-    if (busy || glow || restLive() || playing && (!playing.paused || playing.loading) || performance.now() - landT < 460) kick();
+    if (busy || glow || restLive() || playing && (!playing.paused || playing.loading) || performance.now() - landT < 460 || hasLiveAnim()) kick();
   }
+  const hasLiveAnim = () => {
+    if (!animatedItem || !motion || reduced || !leafImage) return false;
+    const f = g.byId.get(focusId), h = g.byId.get(hoverId);
+    return f?.level === 4 && animatedItem(f.t) || h?.level === 4 && animatedItem(h.t);
+  };
   function dancePoses(dm, dts) {
     const b = playing?.beat?.();
     if (!b) return null;
@@ -2714,13 +3039,14 @@ function createAtlas({
     }
   }
   function draw(now, bt, busy, settled) {
-    const key = [cam.x, cam.y, cam.s, W, H, dpr, gen, focusId, hoverId].join("|");
-    if (fly && poses && settled) {
+    const animTick = hasLiveAnim() ? Math.floor(now / 64) : 0;
+    const key = [cam.x, cam.y, cam.s, W, H, dpr, gen, focusId, hoverId, layoutMode, animTick].join("|");
+    if (fly && poses && settled && layoutMode === "radial") {
       if (key + "|base" !== layerKey) {
         const pz = poses;
         poses = null;
         ctx2 = screen;
-        drawStatic(bt, "base");
+        drawStatic(bt, "base", now);
         poses = pz;
         layerKey = key + "|base";
       }
@@ -2728,9 +3054,9 @@ function createAtlas({
       fctx.setTransform(1, 0, 0, 1, 0, 0);
       fctx.clearRect(0, 0, fly.width, fly.height);
       flyOn = true;
-      drawStatic(bt, "dots");
-      if (fe < 0.05) drawOverlay(bt);
-      drawLoupe();
+      drawStatic(bt, "dots", now);
+      if (fe < 0.05) drawOverlay(bt, now);
+      drawLoupe(now);
       ctx2 = screen;
       return;
     }
@@ -2740,14 +3066,14 @@ function createAtlas({
       flyOn = false;
       gp?.clear();
     }
-    if (busy) {
+    if (busy || animTick) {
       ctx2 = screen;
-      drawStatic(bt);
+      drawStatic(bt, "all", now);
       layerKey = "";
     } else {
       if (key !== layerKey) {
         ctx2 = lctx;
-        drawStatic(bt);
+        drawStatic(bt, "all", now);
         ctx2 = screen;
         layerKey = key;
       }
@@ -2756,11 +3082,32 @@ function createAtlas({
       if (backdrop) screen.clearRect(0, 0, canvas.width, canvas.height);
       screen.drawImage(layer, 0, 0);
     }
-    if (fe < 0.05) drawOverlay(bt);
-    drawLoupe();
+    if (fe < 0.05) drawOverlay(bt, now);
+    drawLoupe(now);
   }
-  const grow = (bt, lvl) => clamp3(easeOutBack(clamp3((bt - lvl * 0.11) / 0.75, 0, 1)), 0, 1.2);
-  function drawStatic(bt, part = "all") {
+  const grow = (bt, lvl) => layoutMode === "radial" ? clamp3(easeOutBack(clamp3((bt - lvl * 0.11) / 0.75, 0, 1)), 0, 1.2) : 1;
+  function strokeEdge(p, n, X, Y) {
+    const px = X(p), py = Y(p), nx = X(n), ny = Y(n);
+    ctx2.beginPath();
+    if (layoutMode === "tree") {
+      const my = (py + ny) / 2;
+      ctx2.moveTo(px, py);
+      ctx2.bezierCurveTo(px, my, nx, my, nx, ny);
+    } else if (layoutMode === "wall") {
+      const mx = (px + nx) / 2;
+      ctx2.moveTo(px, py);
+      ctx2.bezierCurveTo(mx, py, mx, ny, nx, ny);
+    } else if (p.level === 0) {
+      ctx2.moveTo(0, 0);
+      ctx2.lineTo(nx, ny);
+    } else {
+      const rm = (Math.hypot(px, py) + Math.hypot(nx, ny)) / 2;
+      ctx2.moveTo(px, py);
+      ctx2.bezierCurveTo(Math.cos(p.va) * rm, Math.sin(p.va) * rm, Math.cos(n.va) * rm, Math.sin(n.va) * rm, nx, ny);
+    }
+    ctx2.stroke();
+  }
+  function drawStatic(bt, part = "all", now = performance.now()) {
     const P = pal(), { cx, cy } = centre(), s = cam.s;
     ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx2.globalAlpha = 1;
@@ -2774,7 +3121,7 @@ function createAtlas({
       ctx2.globalAlpha = 1;
       const gx = cx - cam.x * s, gy = cy - cam.y * s, gr = Math.max(60, g.outer * s * 1.05);
       const grad = ctx2.createRadialGradient(gx, gy, 0, gx, gy, gr);
-      grad.addColorStop(0, theme === "dark" ? "rgba(95,211,220,.06)" : "rgba(47,111,214,.05)");
+      grad.addColorStop(0, theme === "dark" ? "rgba(95,211,220,.055)" : "rgba(47,111,214,.045)");
       grad.addColorStop(1, "rgba(0,0,0,0)");
       ctx2.fillStyle = grad;
       ctx2.fillRect(0, 0, W, H);
@@ -2782,41 +3129,92 @@ function createAtlas({
     const F = fe ? formGeom() : null, fo = 1 - fe;
     ctx2.setTransform(dpr * s, 0, 0, dpr * s, dpr * (cx - cam.x * s), dpr * (cy - cam.y * s));
     const gr4 = (lvl) => grow(bt, lvl);
-    const se = s * g.R4 / LOOK_R, ws = se / s;
+    const se = layoutMode === "radial" ? s * g.R4 / LOOK_R : s * 0.95, ws = se / s;
     const X = (n) => n.vx, Y = (n) => n.vy;
-    const vx0 = cam.x - cx / s - 40, vx1 = cam.x + (W - cx) / s + 40, vy0 = cam.y - cy / s - 40, vy1 = cam.y + (H - cy) / s + 40;
+    const vx0 = cam.x - cx / s - 90, vx1 = cam.x + (W - cx) / s + 90, vy0 = cam.y - cy / s - 90, vy1 = cam.y + (H - cy) / s + 90;
+    const focusLin = /* @__PURE__ */ new Set();
+    for (let n = g.byId.get(focusId); n && n.level > 0; n = n.parent) focusLin.add(n.id);
+    const hoverLin = /* @__PURE__ */ new Set();
+    for (let n = g.byId.get(hoverId); n && n.level > 0; n = n.parent) hoverLin.add(n.id);
+    const wallFocus = layoutMode === "wall" && (hoverId || focusId && focusId !== "root" || dissectIds.size > 0);
     if (part !== "dots") {
-      const inner = g.R4 + 6, outer = g.outer + 2;
-      for (const st of g.styles) {
-        const a = (st.al ?? 1) * gr4(3) * fo;
-        if (a < 0.02) continue;
-        ctx2.globalAlpha = a * (st.id === focusId || st.id === hoverId ? 0.22 : 0.09);
-        ctx2.fillStyle = colN(st);
-        const sp = st.step ?? g.step, b0 = angOf(st.top, st.a0 - sp * 0.6), b1 = angOf(st.top, st.a1 + sp * 0.6), bk = kOf(st.top) * gr4(4);
-        ctx2.beginPath();
-        ctx2.arc(0, 0, outer * bk, b0, b1);
-        ctx2.arc(0, 0, inner * bk, b1, b0, true);
-        ctx2.closePath();
-        ctx2.fill();
+      if (layoutMode === "radial") {
+        const inner = g.R4 + 6, outer = g.outer + 2;
+        for (const st of g.styles) {
+          const a = (st.al ?? 1) * gr4(3) * fo;
+          if (a < 0.02) continue;
+          ctx2.globalAlpha = a * (st.id === focusId || st.id === hoverId ? 0.22 : 0.09);
+          ctx2.fillStyle = colN(st);
+          const sp = st.step ?? g.step, b0 = angOf(st.top, st.a0 - sp * 0.6), b1 = angOf(st.top, st.a1 + sp * 0.6), bk = kOf(st.top) * gr4(4);
+          ctx2.beginPath();
+          ctx2.arc(0, 0, outer * bk, b0, b1);
+          ctx2.arc(0, 0, inner * bk, b1, b0, true);
+          ctx2.closePath();
+          ctx2.fill();
+        }
+      } else if (layoutMode === "tree" && g.bands) {
+        ctx2.lineWidth = 1 / Math.max(s, 0.3);
+        ctx2.strokeStyle = P.line;
+        for (const b of g.bands) {
+          ctx2.globalAlpha = 0.45 * fo;
+          ctx2.beginPath();
+          ctx2.moveTo(g.bounds.x0 - 20, b.y);
+          ctx2.lineTo(g.bounds.x1 + 20, b.y);
+          ctx2.stroke();
+        }
       }
       ctx2.lineCap = "round";
       for (const n of g.byId.values()) {
-        if (n.level === 0 || n.level === 4) continue;
-        const p = n.parent, a = Math.min(n.al ?? 1, p.al ?? 1) * fo;
+        if (n.level === 0) continue;
+        if (n.level === 4 && layoutMode === "radial") continue;
+        const p = n.parent;
+        if (layoutMode !== "radial" && p.level === 0) continue;
+        const a = Math.min(n.al ?? 1, p.al ?? 1) * fo;
         if (a < 0.02) continue;
-        ctx2.globalAlpha = a * (p.level === 0 ? 0.28 : 0.6);
-        ctx2.strokeStyle = colN(n);
-        ctx2.lineWidth = (a > 0.5 && lit ? 2 : 1.2) / Math.max(se, 0.35) * ws;
-        ctx2.beginPath();
-        if (p.level === 0) {
-          ctx2.moveTo(0, 0);
-          ctx2.lineTo(X(n), Y(n));
-        } else {
-          const rm = (Math.hypot(X(p), Y(p)) + Math.hypot(X(n), Y(n))) / 2;
-          ctx2.moveTo(X(p), Y(p));
-          ctx2.bezierCurveTo(Math.cos(p.va) * rm, Math.sin(p.va) * rm, Math.cos(n.va) * rm, Math.sin(n.va) * rm, X(n), Y(n));
+        const hot = focusLin.has(n.id) || hoverLin.has(n.id) || dissectIds.has(n.id);
+        if (n.level === 4) {
+          const baseA2 = layoutMode === "wall" ? hot ? 0.85 : wallFocus ? 0.03 : 0.09 : hot ? 0.88 : lit || dissectIds.size ? 0.14 : 0.28;
+          ctx2.globalAlpha = a * baseA2;
+          ctx2.strokeStyle = colN(n);
+          ctx2.lineWidth = (hot ? 2.1 : 1) / Math.max(s, 0.4);
+          strokeEdge(p, n, X, Y);
+          continue;
         }
-        ctx2.stroke();
+        const baseA = layoutMode === "wall" ? hot ? 0.85 : 0.16 : p.level === 0 ? 0.28 : hot ? 0.9 : 0.55;
+        ctx2.globalAlpha = a * baseA;
+        ctx2.strokeStyle = colN(n);
+        ctx2.lineWidth = (hot || a > 0.5 && lit ? 2.2 : 1.2) / Math.max(se, 0.35) * ws;
+        strokeEdge(p, n, X, Y);
+      }
+      if (crossLinks?.list?.length) {
+        ctx2.save();
+        ctx2.lineCap = "round";
+        for (const e of crossLinks.list) {
+          const aNode = g.byId.get(e.from), bNode = g.byId.get(e.to);
+          if (!aNode || !bNode) continue;
+          const x0 = X(aNode), y0 = Y(aNode), x1 = X(bNode), y1 = Y(bNode);
+          let bx, by;
+          if (layoutMode === "radial") {
+            bx = (x0 + x1) * 0.28;
+            by = (y0 + y1) * 0.28;
+          } else if (layoutMode === "tree") {
+            bx = (x0 + x1) / 2;
+            by = Math.min(y0, y1) + Math.abs(y1 - y0) * 0.45;
+          } else {
+            bx = (x0 + x1) / 2;
+            by = (y0 + y1) / 2 - 28;
+          }
+          const k = crossK, ax = x0 + (bx - x0) * k, ay = y0 + (by - y0) * k, cx2 = bx + (x1 - bx) * k, cy2 = by + (y1 - by) * k;
+          ctx2.globalAlpha = (e.alpha ?? 0.72) * fo;
+          ctx2.strokeStyle = e.color ?? (e.shared ? P.gold : colN(bNode));
+          ctx2.lineWidth = (e.w ?? 1.5) / Math.max(s, 0.35);
+          ctx2.setLineDash(e.dashed ? [5 / Math.max(s, 0.35), 4 / Math.max(s, 0.35)] : []);
+          ctx2.beginPath();
+          ctx2.moveTo(x0, y0);
+          ctx2.quadraticCurveTo(ax, ay, ax + (cx2 - ax) * k, ay + (cy2 - ay) * k);
+          ctx2.stroke();
+        }
+        ctx2.restore();
       }
       const ln = links && g.byId.get(links.from);
       if (ln) {
@@ -2824,7 +3222,8 @@ function createAtlas({
         for (const { id, w } of links.list) {
           const m = g.byId.get(id);
           if (!m) continue;
-          const x1 = poses && m.px != null ? m.px : X(m), y1 = poses && m.py != null ? m.py : Y(m), bx = (x0 + x1) * 0.22, by = (y0 + y1) * 0.22;
+          const x1 = poses && m.px != null ? m.px : X(m), y1 = poses && m.py != null ? m.py : Y(m);
+          const bx = layoutMode === "radial" ? (x0 + x1) * 0.22 : (x0 + x1) * 0.5, by = layoutMode === "radial" ? (y0 + y1) * 0.22 : (y0 + y1) * 0.5 - 40;
           const k = linkK, ax = x0 + (bx - x0) * k, ay = y0 + (by - y0) * k, cx2 = bx + (x1 - bx) * k, cy2 = by + (y1 - by) * k;
           ctx2.globalAlpha = (0.25 + 0.6 * w) * fo * (1 - 0.6 * danceK);
           ctx2.strokeStyle = lens3 && lens3(m.t) || colN(m);
@@ -2837,83 +3236,148 @@ function createAtlas({
       }
     }
     if (part !== "base") {
-      const g4 = gr4(4);
-      let buckets = /* @__PURE__ */ new Map(), rings2 = [];
-      const keep = part === "dots" ? dots && dots.key === layerKey && dots : null, rec = part === "dots" && !keep ? dots = { key: layerKey, b: /* @__PURE__ */ new Map(), rings: [] } : null;
-      const onGpu = gp && ctx2 === fctx;
-      if (keep && onGpu) for (const n of keep.rings) rings2.push(n.vx, n.vy, n.br * n.vr);
-      else if (keep) {
-        for (const [k, ns] of keep.b) {
-          const b = [];
-          for (const n of ns) b.push(n.vx, n.vy, n.br * n.vr);
-          buckets.set(k, b);
+      const useCards = !!leafImage && !F && (layoutMode !== "radial" || CARD_CFG.radialW * s >= 7.5);
+      if (useCards) {
+        const draws = [];
+        for (const n of g.leaves) {
+          const x = n.vx, y = n.vy;
+          if (x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
+          const a0 = n.al ?? 1;
+          if (a0 < 0.02) continue;
+          const isSel = n.id === focusId, isHov = n.id === hoverId, isDx = dissectIds.has(n.id);
+          const dimWall = wallFocus && !isSel && !isHov && !isDx && !focusLin.has(n.parent?.id);
+          const a = dimWall ? Math.min(a0, 0.22) : a0;
+          const cw = n.cardW ?? CARD_CFG.radialW, ch = n.cardH ?? CARD_CFG.radialH;
+          const lift = isSel || isHov || isDx ? 1.12 : 1;
+          draws.push({ n, x, y, a, cw: cw * lift, ch: ch * lift, prio: isSel ? 3 : isDx ? 2 : isHov ? 2 : 0 });
         }
-        for (const n of keep.rings) rings2.push(n.vx, n.vy, n.br * n.vr);
-      } else for (const n of g.leaves) {
-        const x = n.vx, y = n.vy;
-        if (x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
-        const a0 = n.al ?? 1, fm = F && n.fm, a = !F ? a0 : fm ? a0 + (1 - a0) * fe : a0 * fo;
-        if (a < 0.02) continue;
-        const on = a > 0.5;
-        let r = (on && big(n.t) ? DOT * 1.25 : DOT) * (0.6 + 0.4 * a) * n.vr;
-        if (fm) {
-          if (fm[2]) r *= 1 - fe;
-          else r += (F.r * (0.8 + 0.2 * Math.sin(F.t - Math.hypot(fm[0] - F.c, fm[1] - F.c) * 0.55)) - r) * fe;
-        }
-        const k = (on || fm ? lens3 ? lens3(n.t) ?? P.mute : colN(n) : P.dim) + "|" + (fm ? fm[2] ? Math.round((1 - fe) * 8) / 8 : 1 : on ? Math.round(a * 8) / 8 : 0.55);
-        let b = buckets.get(k);
-        if (!b) buckets.set(k, b = []);
-        b.push(x, y, r);
-        if (on && !fm && ringed(n.t)) rings2.push(x, y, r);
-        if (rec) {
-          n.br = r / n.vr;
-          let ns = rec.b.get(k);
-          if (!ns) rec.b.set(k, ns = []);
-          ns.push(n);
-          if (on && !fm && ringed(n.t)) rec.rings.push(n);
-        }
-      }
-      const tiny = 2.5 / (s * dpr);
-      if (onGpu) {
-        if (gp.src !== dots) gp.load(dots, seedOf);
-        gp.dance(ctx2.getTransform(), glc.width, glc.height, poses, dpos);
-      } else for (const [k, b] of buckets) {
-        const [c, a] = k.split("|");
-        if (+a < 0.02) continue;
-        ctx2.beginPath();
-        for (let i = 0; i < b.length; i += 3) {
-          const r = b[i + 2];
-          if (r < tiny) {
-            const h = r * 0.886;
-            ctx2.rect(b[i] - h, b[i + 1] - h, h * 2, h * 2);
+        draws.sort((a, b) => a.prio - b.prio);
+        const px = 1 / Math.max(s, 0.35);
+        for (const { n, x, y, a, cw, ch, prio } of draws) {
+          const isSel = n.id === focusId, isHov = n.id === hoverId, isDx = dissectIds.has(n.id), c = lens3 && lens3(n.t) || colN(n);
+          const img = leafImage(n.t, Math.round(cw * s * dpr), now);
+          const rad = Math.min(cw, ch) * 0.09;
+          ctx2.globalAlpha = a;
+          if (prio > 0) {
+            ctx2.save();
+            ctx2.shadowColor = "rgba(0,0,0,.45)";
+            ctx2.shadowBlur = 16;
+          }
+          if (img) {
+            ctx2.save();
+            ctx2.beginPath();
+            ctx2.roundRect(x - cw / 2, y - ch / 2, cw, ch, rad);
+            ctx2.clip();
+            ctx2.drawImage(img, x - cw / 2, y - ch / 2, cw, ch);
+            ctx2.restore();
           } else {
-            ctx2.moveTo(b[i] + r, b[i + 1]);
-            ctx2.arc(b[i], b[i + 1], r, 0, TAU3);
+            ctx2.fillStyle = c;
+            ctx2.beginPath();
+            ctx2.roundRect(x - cw / 2, y - ch / 2, cw, ch, rad);
+            ctx2.fill();
+          }
+          if (prio > 0) ctx2.restore();
+          ctx2.globalAlpha = isSel || isDx || isHov ? 1 : a * 0.72;
+          ctx2.strokeStyle = isDx ? P.gold : isSel || isHov ? c : big(n.t) ? P.gold : P.line;
+          ctx2.lineWidth = (isSel || isDx ? 2.4 : isHov ? 1.8 : big(n.t) ? 1.4 : 0.8) * px;
+          ctx2.beginPath();
+          ctx2.roundRect(x - cw / 2, y - ch / 2, cw, ch, rad);
+          ctx2.stroke();
+          if (isDx) {
+            const idx = [...dissectIds].indexOf(n.id) + 1, br = 7.5 * px, bx = x + cw / 2 - br * 0.4, by = y - ch / 2 + br * 0.4;
+            ctx2.globalAlpha = 1;
+            ctx2.fillStyle = P.gold;
+            ctx2.beginPath();
+            ctx2.arc(bx, by, br, 0, TAU3);
+            ctx2.fill();
+            ctx2.fillStyle = "#0d1112";
+            ctx2.font = `700 ${(9 * px).toFixed(1)}px 'IBM Plex Mono', monospace`;
+            ctx2.textAlign = "center";
+            ctx2.textBaseline = "middle";
+            ctx2.fillText(String(idx), bx, by + 0.5 * px);
           }
         }
-        ctx2.globalAlpha = +a;
-        ctx2.fillStyle = c;
-        ctx2.fill();
-      }
-      if (F) drawFinders(F);
-      if (rings2.length) {
-        ctx2.globalAlpha = 0.9;
-        ctx2.strokeStyle = P.ink;
-        ctx2.lineWidth = 1 / Math.max(s, 0.5);
-        ctx2.beginPath();
-        for (let i = 0; i < rings2.length; i += 3) {
-          ctx2.moveTo(rings2[i] + rings2[i + 2], rings2[i + 1]);
-          ctx2.arc(rings2[i], rings2[i + 1], rings2[i + 2], 0, TAU3);
+        ctx2.globalAlpha = 1;
+      } else {
+        const g4 = gr4(4);
+        let buckets = /* @__PURE__ */ new Map(), rings2 = [];
+        const keep = part === "dots" ? dots && dots.key === layerKey && dots : null, rec = part === "dots" && !keep ? dots = { key: layerKey, b: /* @__PURE__ */ new Map(), rings: [] } : null;
+        const onGpu = gp && ctx2 === fctx;
+        if (keep && onGpu) for (const n of keep.rings) rings2.push(n.vx, n.vy, n.br * n.vr);
+        else if (keep) {
+          for (const [k, ns] of keep.b) {
+            const b = [];
+            for (const n of ns) b.push(n.vx, n.vy, n.br * n.vr);
+            buckets.set(k, b);
+          }
+          for (const n of keep.rings) rings2.push(n.vx, n.vy, n.br * n.vr);
+        } else for (const n of g.leaves) {
+          const x = n.vx, y = n.vy;
+          if (x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
+          const a0 = n.al ?? 1, fm = F && n.fm, a = !F ? a0 : fm ? a0 + (1 - a0) * fe : a0 * fo;
+          if (a < 0.02) continue;
+          const on = a > 0.5;
+          let r = (on && (big(n.t) || dissectIds.has(n.id)) ? DOT * 1.35 : DOT) * (0.6 + 0.4 * a) * n.vr;
+          if (fm) {
+            if (fm[2]) r *= 1 - fe;
+            else r += (F.r * (0.8 + 0.2 * Math.sin(F.t - Math.hypot(fm[0] - F.c, fm[1] - F.c) * 0.55)) - r) * fe;
+          }
+          const k = (on || fm ? dissectIds.has(n.id) ? P.gold : lens3 ? lens3(n.t) ?? P.mute : colN(n) : P.dim) + "|" + (fm ? fm[2] ? Math.round((1 - fe) * 8) / 8 : 1 : on ? Math.round(a * 8) / 8 : 0.55);
+          let b = buckets.get(k);
+          if (!b) buckets.set(k, b = []);
+          b.push(x, y, r);
+          if (on && !fm && ringed(n.t)) rings2.push(x, y, r);
+          if (rec) {
+            n.br = r / n.vr;
+            let ns = rec.b.get(k);
+            if (!ns) rec.b.set(k, ns = []);
+            ns.push(n);
+            if (on && !fm && ringed(n.t)) rec.rings.push(n);
+          }
         }
-        ctx2.stroke();
+        const tiny = 2.5 / (s * dpr);
+        if (onGpu) {
+          if (gp.src !== dots) gp.load(dots, seedOf);
+          gp.dance(ctx2.getTransform(), glc.width, glc.height, poses, dpos);
+        } else for (const [k, b] of buckets) {
+          const [c, a] = k.split("|");
+          if (+a < 0.02) continue;
+          ctx2.beginPath();
+          for (let i = 0; i < b.length; i += 3) {
+            const r = b[i + 2];
+            if (r < tiny) {
+              const h = r * 0.886;
+              ctx2.rect(b[i] - h, b[i + 1] - h, h * 2, h * 2);
+            } else {
+              ctx2.moveTo(b[i] + r, b[i + 1]);
+              ctx2.arc(b[i], b[i + 1], r, 0, TAU3);
+            }
+          }
+          ctx2.globalAlpha = +a;
+          ctx2.fillStyle = c;
+          ctx2.fill();
+        }
+        if (F) drawFinders(F);
+        if (rings2.length) {
+          ctx2.globalAlpha = 0.9;
+          ctx2.strokeStyle = P.ink;
+          ctx2.lineWidth = 1 / Math.max(s, 0.5);
+          ctx2.beginPath();
+          for (let i = 0; i < rings2.length; i += 3) {
+            ctx2.moveTo(rings2[i] + rings2[i + 2], rings2[i + 1]);
+            ctx2.arc(rings2[i], rings2[i + 1], rings2[i + 2], 0, TAU3);
+          }
+          ctx2.stroke();
+        }
       }
     }
     if (part !== "dots") {
       for (const n of g.byId.values()) {
         if (n.level === 4) continue;
+        if (n.level === 0 && layoutMode !== "radial") continue;
         const a = (n.al ?? 1) * clamp3(gr4(n.level), 0, 1) * fo;
         if (a < 0.02) continue;
-        const x = X(n), y = Y(n), c = colN(n), k = Math.max(se, 0.45), sel = n.id === focusId || n.id === hoverId;
+        const x = X(n), y = Y(n), c = colN(n), k = Math.max(se, 0.45), sel = n.id === focusId || n.id === hoverId || dissectShared.has(n.id);
         ctx2.globalAlpha = a;
         if (n.level === 0) {
           ctx2.fillStyle = P.ink;
@@ -2922,16 +3386,38 @@ function createAtlas({
           ctx2.fill();
           continue;
         }
-        const r = (n.level === 1 ? 26 : n.level === 2 ? 11 : 7.5) / Math.min(k, 1.6) * Math.min(1, 0.55 + se) * ws;
+        const baseR = layoutMode === "radial" ? n.level === 1 ? 26 : n.level === 2 ? 12 : 9.5 : n.level === 1 ? 28 : n.level === 2 ? 14 : 13;
+        const r = layoutMode === "radial" ? baseR / Math.min(k, 1.6) * Math.min(1, 0.55 + se) * ws : baseR;
+        const strokeC = dissectShared.has(n.id) ? P.gold : c;
         ctx2.fillStyle = P.bg;
-        ctx2.strokeStyle = c;
-        ctx2.lineWidth = (sel ? 3 : 1.8) / Math.min(k, 1.6) * ws;
+        ctx2.strokeStyle = strokeC;
+        ctx2.lineWidth = layoutMode === "radial" ? (sel ? 3 : 1.8) / Math.min(k, 1.6) * ws : (sel ? 2.6 : 1.5) / Math.max(s, 0.5);
         ctx2.beginPath();
-        if (n.level === 2) ctx2.roundRect(x - r, y - r, r * 2, r * 2, r * 0.55);
+        if (n.level === 2) ctx2.roundRect(x - r * 1.15, y - r * 0.88, r * 2.3, r * 1.76, r * 0.48);
         else ctx2.arc(x, y, r, 0, TAU3);
         ctx2.fill();
         ctx2.stroke();
-        if (n.level === 1) {
+        if (dissectShared.has(n.id)) {
+          ctx2.globalAlpha = a * 0.24;
+          ctx2.fillStyle = P.gold;
+          ctx2.beginPath();
+          ctx2.arc(x, y, r * 1.45, 0, TAU3);
+          ctx2.fill();
+          ctx2.globalAlpha = a;
+        }
+        if (drawIcon && r * s >= 6) {
+          ctx2.save();
+          ctx2.translate(x, y);
+          const drawn = drawIcon(ctx2, n, r * 0.6, strokeC, P.ink);
+          ctx2.restore();
+          if (!drawn && n.level === 1) {
+            ctx2.globalAlpha = a * 0.22;
+            ctx2.fillStyle = c;
+            ctx2.beginPath();
+            ctx2.arc(x, y, r * 0.58, 0, TAU3);
+            ctx2.fill();
+          }
+        } else if (n.level === 1) {
           ctx2.globalAlpha = a * 0.22;
           ctx2.fillStyle = c;
           ctx2.beginPath();
@@ -2946,6 +3432,19 @@ function createAtlas({
       const sx = (n) => cx + (X(n) - cam.x) * s, sy = (n) => cy + (Y(n) - cam.y) * s;
       ctx2.lineJoin = "round";
       ctx2.textBaseline = "middle";
+      if (layoutMode === "tree" && g.bands) {
+        ctx2.font = "500 9px 'IBM Plex Mono', monospace";
+        ctx2.textAlign = "left";
+        for (const b of g.bands) {
+          const by = cy + (b.y - cam.y) * s;
+          if (by < 48 || by > H - 40) continue;
+          ctx2.globalAlpha = 0.48 * fo;
+          ctx2.fillStyle = P.mute;
+          const dy = b.level === 1 ? -34 : -10;
+          ctx2.fillText(`0${b.level} ${String(LV[b.level - 1] ?? "").toUpperCase()}`, 12, by + dy);
+        }
+        ctx2.globalAlpha = 1;
+      }
       const placed = [], lineageIds = /* @__PURE__ */ new Set();
       for (let f = g.byId.get(focusId); f; f = f.parent) lineageIds.add(f.id);
       const order = [...g.byId.values()].filter((n) => n.level > 0 && n.level < 4).sort((a, b) => a.level - b.level || (lineageIds.has(b.id) ? 1 : 0) - (lineageIds.has(a.id) ? 1 : 0));
@@ -2971,15 +3470,46 @@ function createAtlas({
       };
       for (const n of order) {
         const a = (n.al ?? 1) * clamp3(gr4(n.level) * 1.2 - 0.2, 0, 1) * fo;
-        const minS = [0, 0, 0.42, 0.95][n.level], fade = clamp3((se - minS) / (minS * 0.35 + 0.05), 0, 1);
+        const minS = layoutMode === "radial" ? [0, 0, 0.42, 0.95][n.level] : [0, 0, 0.24, 0.34][n.level];
+        const fade = clamp3((se - minS) / (minS * 0.35 + 0.05), 0, 1);
         const k = n.level === 1 ? Math.max(lblK, 0.9) : lblK;
         if (a * fade * k < 0.05) continue;
         let x = sx(n), y = sy(n);
         if (x < -120 || x > W + 120 || y < -40 || y > H + 40) {
-          if (n.level === 1 && s >= 1.2) away.push(n);
+          if (n.level === 1 && s >= 1.2 && layoutMode === "radial") away.push(n);
           continue;
         }
         ctx2.globalAlpha = a * fade * k;
+        if (layoutMode === "tree") {
+          if (n.level === 1) {
+            ctx2.font = W < 600 ? "10.5px 'Archivo Black', sans-serif" : "13px 'Archivo Black', sans-serif";
+            let lx = inView(cap(n.name), x, 0), ly = y - 28 * s - 12;
+            ly = settle(cap(n.name), lx, ly, 0, -1);
+            text(cap(n.name), lx, ly, 0, col(n.top), P.bg, n);
+          } else if (n.level === 2) {
+            ctx2.font = "600 11.5px 'Instrument Sans', sans-serif";
+            const ly = y + 14 * s + 11;
+            if (room(n.name, x, ly, 0, 14)) text(n.name, x, ly, 0, P.ink, P.bg, n);
+          } else {
+            ctx2.font = "10.5px 'IBM Plex Mono', monospace";
+            const ly = y + 13 * s + 11;
+            if (room(n.name, x, ly, 0, 13)) text(n.name, x, ly, 0, P.mute, P.bg, n);
+          }
+          continue;
+        }
+        if (layoutMode === "wall") {
+          if (n.level === 1) {
+            ctx2.font = "12px 'Archivo Black', sans-serif";
+            if (room(cap(n.name), x - 24 * s - 8, y, -1, 14)) text(cap(n.name), x - 24 * s - 8, y, -1, col(n.top), P.bg, n);
+          } else if (n.level === 2) {
+            ctx2.font = "600 11px 'Instrument Sans', sans-serif";
+            if (room(n.name, x - 14 * s - 6, y, -1, 13)) text(n.name, x - 14 * s - 6, y, -1, P.ink, P.bg, n);
+          } else {
+            ctx2.font = "10px 'IBM Plex Mono', monospace";
+            if (room(n.name, x - 12 * s - 6, y, -1, 12)) text(n.name, x - 12 * s - 6, y, -1, P.mute, P.bg, n);
+          }
+          continue;
+        }
         const ux = Math.cos(n.va), uy = Math.sin(n.va);
         if (n.level === 1) {
           ctx2.font = "13px 'Archivo Black', sans-serif";
@@ -2989,10 +3519,10 @@ function createAtlas({
           text(cap(n.name), lx, ly, ux, col(n.top), P.bg, n);
         } else if (n.level === 2) {
           ctx2.font = "600 12px 'Instrument Sans', sans-serif";
-          if (room(n.name, x + ux * 18, y + uy * 18, ux, 14)) text(n.name, x + ux * 18, y + uy * 18, ux, P.ink, P.bg);
+          if (room(n.name, x + ux * 18, y + uy * 18, ux, 14)) text(n.name, x + ux * 18, y + uy * 18, ux, P.ink, P.bg, n);
         } else {
           ctx2.font = "11px 'IBM Plex Mono', monospace";
-          if (room(n.name, x + ux * 14, y + uy * 14, ux, 13)) text(n.name, x + ux * 14, y + uy * 14, ux, P.mute, P.bg);
+          if (room(n.name, x + ux * 14, y + uy * 14, ux, 13)) text(n.name, x + ux * 14, y + uy * 14, ux, P.mute, P.bg, n);
         }
       }
       if (away.length) {
@@ -3008,10 +3538,15 @@ function createAtlas({
           if (qx > r.x && qx < r.x + r.w && qy > r.y && qy < r.y + r.h) continue;
           const dx = qx - mx, dy = qy - my, k = Math.min((r.w / 2 - 44) / Math.abs(dx || 1e-6), (r.h / 2 - 14) / Math.abs(dy || 1e-6));
           const px = mx + dx * k, py = my + dy * k, lab = (dx < 0 ? "\u2039 " : "") + cap(n.n.name) + (dx >= 0 ? " \u203A" : ""), w2 = ctx2.measureText(lab).width / 2 + 6;
+          const keep = edgeTagKeep?.();
+          if (keep != null && cap(n.n.name) !== cap(keep)) {
+            if (labelStats) labelStats.dropped++;
+            continue;
+          }
           if (put.some((o) => Math.abs(o.x - px) < o.w + w2 && Math.abs(o.y - py) < 18)) continue;
           put.push({ x: px, y: py, w: w2 });
           ctx2.globalAlpha = 0.8;
-          text(lab, px, py, 0, col(n.n.top), P.bg, n.n);
+          text(lab, px, py, 0, col(n.n.top), P.bg, n.n, true);
         }
       }
     }
@@ -3026,80 +3561,85 @@ function createAtlas({
     kick();
   }
   function drawGlow(P) {
-    const now = performance.now(), G = glow, f = G.f, sm = (x) => x * x * (3 - 2 * x);
+    const now = performance.now(), G = glow, f = g.byId.get("f:" + G.gid) ?? G.f, sm = (x) => x * x * (3 - 2 * x);
     G.k = G.out ? Math.max(0, G.k0 * (1 - (now - G.out) / 480)) : Math.min(1, (now - G.t0) / 320);
     if (G.out && G.k <= 0) {
       glow = null;
       return;
     }
     if (!G.out) G.k0 = G.k;
-    const k = sm(G.k), reach = g.outer + 30, run = reduced ? 1 : clamp3((now - G.t0) / 1100, 0, 1), R2 = reach * (1 - Math.pow(1 - run, 4)) + 1;
+    const ox = layoutMode === "radial" || !f ? 0 : f.vx, oy = layoutMode === "radial" || !f ? 0 : f.vy;
+    const k = sm(G.k), reach = (layoutMode === "radial" ? g.outer : g.outer * 2.1) + 40, run = reduced ? 1 : clamp3((now - G.t0) / 1100, 0, 1), R2 = reach * (1 - Math.pow(1 - run, 4)) + 1;
     const s = cam.s, px = 1 / s, c = f ? colN(f) : P.ink, FE = 90;
     ctx2.save();
     ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx2.globalAlpha = 0.32 * k;
+    ctx2.globalAlpha = 0.34 * k;
     ctx2.fillStyle = P.bg;
     ctx2.fillRect(0, 0, W, H);
     ctx2.restore();
     ctx2.save();
-    ctx2.globalCompositeOperation = "lighter";
-    const hr = 34 * px, hub = ctx2.createRadialGradient(0, 0, 0, 0, 0, hr);
+    if (theme === "dark") ctx2.globalCompositeOperation = "lighter";
+    const hr = 34 * px, hub = ctx2.createRadialGradient(ox, oy, 0, ox, oy, hr);
     hub.addColorStop(0, c);
     hub.addColorStop(1, "rgba(0,0,0,0)");
     ctx2.globalAlpha = k * 0.45;
     ctx2.fillStyle = hub;
     ctx2.beginPath();
-    ctx2.arc(0, 0, hr, 0, TAU3);
+    ctx2.arc(ox, oy, hr, 0, TAU3);
     ctx2.fill();
     if (f) {
-      const nodes = subtree(f).map((id) => g.byId.get(id)), arms = nodes.filter((n) => n.level < 4), leaves = nodes.filter((n) => n.level === 4 && (n.al ?? 1) > 0.5);
-      const fr = ctx2.createRadialGradient(0, 0, Math.max(0, R2 - FE), 0, 0, R2 + 1);
+      const nodes = subtree(f).map((id) => g.byId.get(id)), arms = nodes.filter((n) => layoutMode === "radial" ? n.level < 4 : n.level > 1), leaves = nodes.filter((n) => n.level === 4 && (n.al ?? 1) > 0.5);
+      const fr = ctx2.createRadialGradient(ox, oy, Math.max(0, R2 - FE), ox, oy, R2 + 1);
       fr.addColorStop(0, c);
       fr.addColorStop(1, "rgba(0,0,0,0)");
       ctx2.lineCap = "round";
       ctx2.strokeStyle = R2 > FE ? fr : c;
-      for (const [w, a] of [[4.5, 0.1], [1.5, 0.6]]) {
+      const X = (n) => n.vx, Y = (n) => n.vy;
+      for (const [w, a] of [[4.5, 0.14], [1.6, 0.68]]) {
         ctx2.globalAlpha = a * k;
         ctx2.lineWidth = w * px;
-        ctx2.beginPath();
         for (const n of arms) {
-          const p = n.parent, x = n.vx, y = n.vy;
-          if (p.level === 0) {
-            ctx2.moveTo(0, 0);
-            ctx2.lineTo(x, y);
-            continue;
-          }
-          const rm = (Math.hypot(p.vx, p.vy) + Math.hypot(x, y)) / 2;
-          ctx2.moveTo(p.vx, p.vy);
-          ctx2.bezierCurveTo(Math.cos(p.va) * rm, Math.sin(p.va) * rm, Math.cos(n.va) * rm, Math.sin(n.va) * rm, x, y);
+          const p = n.parent;
+          if (!p) continue;
+          strokeEdge(p, n, X, Y);
         }
-        ctx2.stroke();
       }
       const steps2 = [[], [], [], []];
       for (const n of leaves) {
-        const d = (R2 - Math.hypot(n.vx, n.vy)) / FE;
+        const d = (R2 - Math.hypot(n.vx - ox, n.vy - oy)) / FE;
         if (d > 0) steps2[Math.min(3, Math.floor(sm(Math.min(1, d)) * 4))].push(n);
       }
       ctx2.fillStyle = c;
       steps2.forEach((list, i) => {
         if (!list.length) return;
         const a = k * (i + 1) / 4;
-        ctx2.globalAlpha = 0.12 * a;
-        ctx2.beginPath();
-        for (const n of list) {
-          const r = DOT * 2 * n.vr;
-          ctx2.moveTo(n.vx + r, n.vy);
-          ctx2.arc(n.vx, n.vy, r, 0, TAU3);
+        if (layoutMode !== "radial" && list[0]?.cardW) {
+          ctx2.strokeStyle = c;
+          ctx2.lineWidth = 2.4 * px;
+          ctx2.globalAlpha = 0.78 * a;
+          for (const n of list) {
+            ctx2.beginPath();
+            ctx2.roundRect(n.vx - n.cardW / 2 - 2 * px, n.vy - n.cardH / 2 - 2 * px, n.cardW + 4 * px, n.cardH + 4 * px, 6 * px);
+            ctx2.stroke();
+          }
+        } else {
+          ctx2.globalAlpha = 0.14 * a;
+          ctx2.beginPath();
+          for (const n of list) {
+            const r = DOT * 2.2 * n.vr;
+            ctx2.moveTo(n.vx + r, n.vy);
+            ctx2.arc(n.vx, n.vy, r, 0, TAU3);
+          }
+          ctx2.fill();
+          ctx2.globalAlpha = 0.74 * a;
+          ctx2.beginPath();
+          for (const n of list) {
+            const r = DOT * 1.1 * n.vr;
+            ctx2.moveTo(n.vx + r, n.vy);
+            ctx2.arc(n.vx, n.vy, r, 0, TAU3);
+          }
+          ctx2.fill();
         }
-        ctx2.fill();
-        ctx2.globalAlpha = 0.7 * a;
-        ctx2.beginPath();
-        for (const n of list) {
-          const r = DOT * 1.05 * n.vr;
-          ctx2.moveTo(n.vx + r, n.vy);
-          ctx2.arc(n.vx, n.vy, r, 0, TAU3);
-        }
-        ctx2.fill();
       });
     }
     ctx2.restore();
@@ -3307,18 +3847,41 @@ function createAtlas({
       ctx2.fill();
     });
   }
-  function text(str, x, y, ux, fill, halo, node) {
+  function text(str, x, y, ux, fill, halo, node, edge = false) {
     ctx2.textAlign = Math.abs(ux) < 0.3 ? "center" : ux > 0 ? "left" : "right";
+    let s = String(str), tx = x;
+    const tm = guardLabels ? ctx2.getTransform?.() : null;
+    const screenSpace = !tm || Math.abs(tm.b) < 1e-4 && Math.abs(tm.c) < 1e-4;
+    if (guardLabels && screenSpace && W > 24) {
+      const PAD = 8, room = Math.max(24, W - PAD * 2);
+      let w = ctx2.measureText(s).width;
+      if (w > room) {
+        const chars = [...s];
+        while (chars.length > 1 && ctx2.measureText(chars.join("") + "\u2026").width > room) chars.pop();
+        s = chars.join("").trimEnd() + "\u2026";
+        w = ctx2.measureText(s).width;
+        if (labelStats) labelStats.cut++;
+      }
+      const l = ctx2.textAlign === "center" ? tx - w / 2 : ctx2.textAlign === "right" ? tx - w : tx;
+      if (l < PAD) tx += PAD - l;
+      else if (l + w > W - PAD) tx -= l + w - (W - PAD);
+      if (labelStats) {
+        labelStats.drawn++;
+        if (tx !== x) labelStats.moved++;
+        const nl = ctx2.textAlign === "center" ? tx - w / 2 : ctx2.textAlign === "right" ? tx - w : tx;
+        if (nl < 0 || nl + w > W) labelStats.outside++;
+      }
+    }
     if (node) {
-      const w = ctx2.measureText(str).width, l = ctx2.textAlign === "center" ? x - w / 2 : ctx2.textAlign === "left" ? x : x - w;
-      tags.push({ n: node, l: l - 8, r: l + w + 8, t: y - 16, b: y + 16 });
+      const w = ctx2.measureText(s).width, l = ctx2.textAlign === "center" ? tx - w / 2 : ctx2.textAlign === "left" ? tx : tx - w;
+      tags.push({ n: node, l: l - 8, r: l + w + 8, t: y - 16, b: y + 16, edge });
     }
     ctx2.strokeStyle = halo;
     ctx2.lineWidth = 6;
     ctx2.lineJoin = "round";
-    ctx2.strokeText(str, x, y);
+    ctx2.strokeText(s, tx, y);
     ctx2.fillStyle = fill;
-    ctx2.fillText(str, x, y);
+    ctx2.fillText(s, tx, y);
   }
   let hoverId = null;
   canvas.addEventListener("pointermove", (e) => {
@@ -3328,9 +3891,17 @@ function createAtlas({
     canvas.style.cursor = h ? "pointer" : "grab";
     if (id !== hoverId) {
       hoverId = id;
+      onHover?.(h ?? null);
       kick();
     }
-  });
+  }, sig);
+  canvas.addEventListener("pointerleave", () => {
+    if (hoverId) {
+      hoverId = null;
+      onHover?.(null);
+      kick();
+    }
+  }, sig);
   resize();
   return {
     get graph() {
@@ -3338,6 +3909,13 @@ function createAtlas({
     },
     get cam() {
       return cam;
+    },
+    get layoutMode() {
+      return layoutMode;
+    },
+    setLayoutMode,
+    get theme() {
+      return theme;
     },
     setMotion(v) {
       motion = !!v;
@@ -3362,6 +3940,8 @@ function createAtlas({
       return glow && { gid: glow.gid, k: glow.k };
     },
     setLit,
+    setDissect,
+    setCrossLinks,
     setFeatured,
     setPlaying,
     setTheme,
@@ -3373,7 +3953,17 @@ function createAtlas({
     flyToIds,
     fitAll,
     kick,
+    redraw,
     resize,
+    destroy,
+    setKeepEdgeTag(fn) {
+      edgeTagKeep = typeof fn === "function" ? fn : () => fn;
+      kick();
+    },
+    toScreen(x, y) {
+      const r = R();
+      return { x: r.x + r.w / 2 + (x - cam.x) * cam.s, y: r.y + r.h / 2 + (y - cam.y) * cam.s };
+    },
     setItems: setTracks,
     get org() {
       return org;
@@ -3400,7 +3990,7 @@ function createAtlas({
       const n = g.byId.get(id);
       if (!n) return null;
       const { cx, cy } = centre();
-      return { x: cx + (n.vx - cam.x) * cam.s, y: cy + (n.vy - cam.y) * cam.s };
+      return { x: cx + ((n.vx ?? n.x) - cam.x) * cam.s, y: cy + ((n.vy ?? n.y) - cam.y) * cam.s };
     },
     inView(id, m = 0) {
       const p = this.screenOf(id), r = R();
@@ -3412,50 +4002,15 @@ function createAtlas({
     set focusId(v) {
       focusId = v;
       kick();
+    },
+    get hoverId() {
+      return hoverId;
     }
   };
 }
 
 // src/ui/Map.jsx
 import { jsx as jsx2 } from "react/jsx-runtime";
-var PAD = 8;
-var TAG = /^‹ | ›$/;
-function guardText(el, rule, stats2) {
-  const ctx2 = el.getContext("2d");
-  if (!ctx2 || ctx2.__matlas) return;
-  ctx2.__matlas = true;
-  const fit = (str, x) => {
-    const m = ctx2.getTransform();
-    if (m.b || m.c || m.e || m.f || !m.a) return [str, x];
-    const W = el.width / m.a, room = W - 2 * PAD;
-    let s = String(str), w = ctx2.measureText(s).width;
-    if (w > room) {
-      const c = [...s];
-      while (c.length > 1 && ctx2.measureText(c.join("") + "\u2026").width > room) c.pop();
-      s = c.join("").trimEnd() + "\u2026";
-      w = ctx2.measureText(s).width;
-      stats2.cut++;
-    }
-    const al = ctx2.textAlign, l = al === "center" ? x - w / 2 : al === "right" || al === "end" ? x - w : x;
-    const nx = l < PAD ? x + (PAD - l) : l + w > W - PAD ? x - (l + w - (W - PAD)) : x;
-    stats2.drawn++;
-    if (nx !== x) stats2.moved++;
-    if (l + (nx - x) < 0 || l + (nx - x) + w > W) stats2.outside++;
-    return [s, nx];
-  };
-  for (const name of ["fillText", "strokeText"]) {
-    const draw = ctx2[name].bind(ctx2);
-    ctx2[name] = (str, x, y, ...rest2) => {
-      const keep = rule();
-      if (keep != null && TAG.test(String(str)) && String(str).replace(TAG, "") !== keep) {
-        stats2.dropped++;
-        return;
-      }
-      const [s, nx] = fit(str, x);
-      draw(s, nx, y, ...rest2);
-    };
-  }
-}
 function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, apiRef, onTap, onHold, sheet }) {
   const wrap = useRef(null), canvas = useRef(null), atlas = useRef(null);
   const live = useRef({});
@@ -3463,46 +4018,33 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, 
   const shown = useRef(null);
   useEffect2(() => {
     const el = canvas.current;
-    const made = [], create = document.createElement;
-    document.createElement = function(tag, ...rest2) {
-      const node = create.call(this, tag, ...rest2);
-      if (String(tag).toLowerCase() === "canvas") made.push(node);
-      return node;
-    };
-    let A;
-    const stats2 = el.__labels = { drawn: 0, moved: 0, cut: 0, dropped: 0, outside: 0 };
-    const rule = () => live.current.keep;
-    try {
-      A = createAtlas({
-        canvas: el,
-        title: "Memory Atlas",
-        caps: true,
-        layoutOpts: layout2,
-        leafOrder: (a, b) => live.current.built?.leafOrder?.(a, b) ?? 0,
-        activity: (t) => live.current.pulse ? live.current.built?.adapter.activity?.(t) ?? 0 : 0,
-        // the free map: on a narrow page the card is a sheet over the bottom of the canvas
-        region: () => {
-          const r = el.getBoundingClientRect(), s = live.current.sheet?.current?.getBoundingClientRect();
-          const h = s && s.top > r.top && s.top < r.bottom && s.width >= r.width - 2 ? s.top - r.top : r.height;
-          return { x: 0, y: 0, w: r.width, h: Math.max(120, h) };
-        },
-        onTap: (n) => live.current.onTap?.(n ?? null),
-        onHold: (...a) => live.current.onHold?.(...a),
-        onGroup: () => {
-        }
-      });
-    } finally {
-      document.createElement = create;
-    }
-    for (const c of [el, ...made]) guardText(c, rule, stats2);
+    const A = createAtlas({
+      canvas: el,
+      title: "Memory Atlas",
+      caps: true,
+      layoutOpts: layout2,
+      guardLabels: true,
+      keepEdgeTag: () => live.current.keep,
+      leafOrder: (a, b) => live.current.built?.leafOrder?.(a, b) ?? 0,
+      activity: (t) => live.current.pulse ? live.current.built?.adapter.activity?.(t) ?? 0 : 0,
+      // the free map: on a narrow page the card is a sheet over the bottom of the canvas
+      region: () => {
+        const r = el.getBoundingClientRect(), s = live.current.sheet?.current?.getBoundingClientRect();
+        const h = s && s.top > r.top && s.top < r.bottom && s.width >= r.width - 2 ? s.top - r.top : r.height;
+        return { x: 0, y: 0, w: r.width, h: Math.max(120, h) };
+      },
+      onTap: (n) => live.current.onTap?.(n ?? null),
+      onHold: (...a) => live.current.onHold?.(...a),
+      onGroup: () => {
+      }
+    });
     atlas.current = A;
     if (apiRef) apiRef.current = A;
     shown.current = null;
-    let first = true, good = null;
+    let first = true;
     const ro = new ResizeObserver(() => {
       const r = wrap.current?.getBoundingClientRect();
       if (!r || r.width < 2 || r.height < 2) return;
-      good = el.getBoundingClientRect();
       A.resize();
       if (first) {
         first = false;
@@ -3510,13 +4052,10 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, 
       } else A.kick();
     });
     ro.observe(wrap.current);
-    loadFonts().then(() => A.kick());
+    loadFonts().then(() => A.redraw());
     return () => {
-      if (good) el.getBoundingClientRect = () => good;
       ro.disconnect();
-      A.setMotion(false);
-      A.setGlow(null);
-      A.setLit(null);
+      A.destroy();
       if (apiRef) apiRef.current = null;
       atlas.current = null;
     };
@@ -3531,11 +4070,6 @@ function AtlasMap({ built, org, mode, layout: layout2, pulse, lit, keep = null, 
     shown.current = built.adapter.id;
     A.setLens(org.color ?? null);
     A.setTracks(built.items, org);
-    const G = A.glow;
-    if (G) {
-      A.setGlow(G.gid);
-      A.setGlow(null);
-    }
     if (was !== built.adapter.id) A.fitAll(was ? 700 : 1);
   }, [built, org, layout2]);
   useEffect2(() => {
